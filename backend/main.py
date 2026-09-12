@@ -1,17 +1,19 @@
-"""
-WaveScope Main FastAPI Application
-Provides REST endpoints for File Upload, Automated Analysis, and Forensic PDF Report Export.
-"""
-
 import os
+import sys
 import shutil
 import hashlib
 from pathlib import Path
 from typing import Optional
 
+# Ensure backend directory is in Python path for root or local execution
+BACKEND_DIR = Path(__file__).resolve().parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.core.parsers.iq_parser import IQParser
 from app.core.dsp.iq_analyzer import analyze_iq_signal
@@ -36,8 +38,21 @@ app.add_middleware(
 
 UPLOAD_DIR = Path("uploads")
 OUTPUT_DIR = Path("reports_output")
+STATIC_DIR = Path(__file__).resolve().parent / "app" / "static"
+
 UPLOAD_DIR.mkdir(exist_ok=True)
 OUTPUT_DIR.mkdir(exist_ok=True)
+
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+@app.get("/", include_in_schema=False)
+def serve_dashboard():
+    """Serves the interactive standalone dashboard at root."""
+    index_file = STATIC_DIR / "index.html"
+    if index_file.exists():
+        return FileResponse(str(index_file))
+    return {"message": "WaveScope API online. Visit /docs for Swagger UI."}
 
 
 @app.get("/api/health")

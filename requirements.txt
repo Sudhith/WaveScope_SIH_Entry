@@ -1,0 +1,19 @@
+# Core
+fastapi==0.111.0
+uvicorn[standard]==0.29.0
+python-multipart==0.0.9
+pydantic==2.7.1
+
+# DSP & Scientific
+numpy==1.26.4
+scipy==1.13.0
+soundfile==0.12.1
+
+# Machine Learning & Lightweight Inference
+onnxruntime==1.18.0
+scikit-learn==1.4.2
+
+# Reporting & Utilities
+reportlab==4.1.0
+matplotlib==3.8.4
+pytest==8.2.0

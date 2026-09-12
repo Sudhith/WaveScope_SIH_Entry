@@ -46,18 +46,20 @@ def analyze_iq_signal(
 
     # 5. Instantaneous Parameters & CFO
     inst_params = extract_instantaneous_parameters(iq_samples, sample_rate)
+    cfo = inst_params.get("cfo_hz", 0.0)
 
-    # 6. Higher-Order Cumulants & Deterministic AMC
-    cums = compute_higher_order_cumulants(iq_samples)
+    # De-rotate the IQ stream by removing CFO before statistical AMC
+    # This prevents carrier rotation from artificially zeroing out C20 (circularity)
+    corrected_iq = correct_carrier_offset(iq_samples, cfo, sample_rate)
+
+    # 6. Higher-Order Cumulants & Deterministic AMC (on de-rotated signal)
+    cums = compute_higher_order_cumulants(corrected_iq)
     pred_mod_hoc, hoc_conf = classify_by_cumulants(cums)
 
     # 7. Burst Detection (Schmitt Trigger with Hysteresis)
     bursts = detect_bursts_hysteresis(iq_samples, sample_rate)
 
     # 8. De-rotated Constellation Points (Decimated for fast visualization)
-    cfo = inst_params.get("cfo_hz", 0.0)
-    corrected_iq = correct_carrier_offset(iq_samples, cfo, sample_rate)
-
     step = max(1, len(corrected_iq) // max_constellation_points)
     sampled_constellation = corrected_iq[::step]
 

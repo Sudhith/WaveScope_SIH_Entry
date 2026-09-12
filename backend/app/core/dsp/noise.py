@@ -30,8 +30,11 @@ def calculate_snr(
     # Bins containing signal power (e.g. > 3dB above noise floor)
     signal_mask = psd_linear > (noise_floor_linear * 2.0)
     
+    # Compatible trapezoidal integration (NumPy 2.0+ uses trapezoid)
+    trapz_fn = getattr(np, "trapezoid", getattr(np, "trapz", None))
+    
     if np.any(signal_mask):
-        p_signal = np.trapz(psd_linear[signal_mask] - noise_floor_linear, freqs_hz[signal_mask])
+        p_signal = trapz_fn(psd_linear[signal_mask] - noise_floor_linear, freqs_hz[signal_mask])
     else:
         p_signal = 0.0
 

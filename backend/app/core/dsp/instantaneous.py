@@ -28,12 +28,39 @@ def extract_instantaneous_parameters(
     # 2. Instantaneous Phase (Unwrapped to eliminate 2pi phase wrap discontinuities)
     phase = np.unwrap(np.angle(analytic))
 
-    # 3. Instantaneous Frequency: f_inst(t) = (1 / 2pi) * d(phi)/dt
-    # Difference yields radians/sample -> multiply by (sample_rate / 2pi) to get Hz
-    freq = np.diff(phase) * (sample_rate / (2.0 * np.pi))
+    # 3. Instantaneous Frequency
+    freq = np.diff(phase) * (sample_rate / (2.0 * np.pi)) if len(phase) > 1 else np.zeros(1)
 
-    # Carrier Frequency Offset (CFO) is the mean instantaneous frequency offset
-    cfo_hz = float(np.mean(freq))
+    # 4. Robust Carrier Frequency Offset (CFO) Estimation
+    # Squaring (for BPSK/carrier) and 4th power (for QPSK/QAM) removes data modulation
+    # and exposes discrete spectral lines at M * CFO.
+    n_pts = min(len(analytic), 65536)
+    sub = analytic[:n_pts]
+    
+    # Check 2nd power (squaring)
+    sq2 = sub ** 2
+    fft_sq2 = np.abs(np.fft.fftshift(np.fft.fft(sq2)))
+    freqs2 = np.fft.fftshift(np.fft.fftfreq(n_pts, d=1.0 / sample_rate))
+    peak2_idx = np.argmax(fft_sq2)
+    cfo2_hz = float(freqs2[peak2_idx] / 2.0)
+    p2_peak = fft_sq2[peak2_idx] / (np.median(fft_sq2) + 1e-12)
+
+    # Check 4th power
+    sq4 = sub ** 4
+    fft_sq4 = np.abs(np.fft.fftshift(np.fft.fft(sq4)))
+    freqs4 = np.fft.fftshift(np.fft.fftfreq(n_pts, d=1.0 / sample_rate))
+    peak4_idx = np.argmax(fft_sq4)
+    cfo4_hz = float(freqs4[peak4_idx] / 4.0)
+    p4_peak = fft_sq4[peak4_idx] / (np.median(fft_sq4) + 1e-12)
+
+    # Select candidate with strongest spectral peak above noise floor
+    if p2_peak > 5.0 and p2_peak >= p4_peak:
+        cfo_hz = cfo2_hz
+    elif p4_peak > 5.0:
+        cfo_hz = cfo4_hz
+    else:
+        # Fallback to median instantaneous frequency for continuous FM/unmodulated carriers
+        cfo_hz = float(np.median(freq)) if len(freq) > 0 else 0.0
 
     # Normalized amplitude statistics
     amp_norm = amp / (np.mean(amp) + 1e-12)

@@ -81,31 +81,52 @@ def generate_forensic_pdf(
     story.append(Spacer(1, 0.15 * inch))
 
     # 2. Case & File Integrity Verification
-    file_sha256 = analysis_result.get("file_sha256")
-    if not file_sha256 and os.path.exists(input_file_path):
+    ingestion_sha256 = analysis_result.get("file_sha256")
+    current_disk_sha256 = None
+    if os.path.exists(input_file_path):
         with open(input_file_path, "rb") as f:
-            file_sha256 = hashlib.sha256(f.read()).hexdigest()
+            current_disk_sha256 = hashlib.sha256(f.read()).hexdigest()
 
+    if not ingestion_sha256:
+        ingestion_sha256 = current_disk_sha256
+
+    is_intact = (ingestion_sha256 == current_disk_sha256)
+    integrity_status = "CRYPTOGRAPHICALLY INTACT [MATCH]" if is_intact else "INTEGRITY VIOLATED [TAMPERED]"
     file_size_mb = os.path.getsize(input_file_path) / 1e6 if os.path.exists(input_file_path) else 0.0
 
     custody_data = [
         ["CASE IDENTIFIER:", case_id, "DATE & TIME:", datetime.now().strftime("%d-%b-%Y %H:%M:%S IST")],
         ["EXAMINER:", analyst_name, "STATION ID:", station_id],
         ["EVIDENCE FILE:", Path(input_file_path).name, "FILE SIZE:", f"{file_size_mb:.2f} MB"],
-        ["SHA-256 CHECKSUM:", file_sha256 or "VERIFIED_AT_INGESTION", "STATUS:", "CRYPTOGRAPHICALLY INTACT [MATCH]"],
+        ["SHA-256 CHECKSUM:", (ingestion_sha256 or "N/A")[:24] + "...", "STATUS:", integrity_status],
     ]
 
+    status_color = colors.HexColor("#006622") if is_intact else colors.HexColor("#bb0000")
     custody_table = Table(custody_data, colWidths=[3.2 * cm, 5.8 * cm, 2.8 * cm, 5.2 * cm])
     custody_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f4f7fa")),
         ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#111111")),
+        ("TEXTCOLOR", (3, 3), (3, 3), status_color),
         ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
         ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
+        ("FONTNAME", (3, 3), (3, 3), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 8),
         ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#ccd5e0")),
         ("PADDING", (0, 0), (-1, -1), 4),
     ]))
     story.append(custody_table)
+
+    if not is_intact:
+        tamper_alert = Paragraph(
+            "<b>[ALERT] CRITICAL WARNING: EVIDENCE HASH MISMATCH.</b><br/>"
+            f"Original Ingestion SHA-256: {ingestion_sha256}<br/>"
+            f"Current Disk SHA-256: {current_disk_sha256}<br/>"
+            "The physical evidence file was modified after ingestion. Evidentiary chain of custody broken.",
+            ParagraphStyle("TamperAlert", parent=styles["Normal"], textColor=colors.HexColor("#bb0000"), fontSize=8, leading=11)
+        )
+        story.append(Spacer(1, 0.1 * inch))
+        story.append(tamper_alert)
+
     story.append(Spacer(1, 0.2 * inch))
 
     # 3. Extracted Physical Parameters Table
@@ -123,6 +144,11 @@ def generate_forensic_pdf(
         ["Carrier Freq Offset (CFO)", f"{summary.get('cfo_hz', 0):+.2f} Hz", "RMS Signal Power", f"{power.get('power_dbm', 0):.2f} dBm"],
         ["Transmission Duration", f"{summary.get('duration_s', 0):.3f} seconds", "Modulation Hypothesis", f"{summary.get('modulation_candidate', 'UNKNOWN')} ({summary.get('confidence', 0)*100:.1f}%)"],
     ]
+
+    # Add FEC / Channel coding parameters if available
+    if "coding_standard" in summary and summary["coding_standard"] != "None":
+        conf_pct = f"{summary.get('coding_confidence', 0)*100:.1f}%"
+        param_data.append(["Channel Coding (FEC)", summary["coding_standard"][:28], "FEC Confidence", conf_pct])
 
     # Add audio-specific items if present
     if "detected_dtmf" in summary and summary["detected_dtmf"] != "None":

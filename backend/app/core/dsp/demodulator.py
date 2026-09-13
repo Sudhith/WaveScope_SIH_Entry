@@ -34,34 +34,55 @@ def estimate_samples_per_symbol(
 
     Strategy (in order of preference):
     1. If baud_rate_hint is provided: use sample_rate / baud_rate_hint directly.
-       This is the most accurate method and works for any pulse shape.
-       In practice, the baud rate is known from the signal protocol or OBW.
-    2. Blind autocorrelation fallback: works for RRC/shaped pulses where
-       |IQ|^2 has periodic envelope variation. For rectangular NRZ pulses
-       (BPSK/QPSK without pulse shaping), this is unreliable - prefer hint.
+    2. Transition difference envelope autocorrelation: detects symbol boundaries
+       for both rectangular NRZ and pulse-shaped PSK/QAM.
+       Uses fundamental period extraction to prevent harmonic doubling (e.g. 16 instead of 8).
+    3. Power envelope autocorrelation fallback.
     """
     # Method 1: Use hint directly (preferred)
     if baud_rate_hint is not None and baud_rate_hint > 0:
         return float(sample_rate / baud_rate_hint)
 
-    # Method 2: Blind autocorrelation (fallback for shaped pulses)
-    power_env = np.abs(iq_samples) ** 2
-    sub = power_env[:min(len(power_env), 8192)]
-    sub = sub - np.mean(sub)
-    if np.std(sub) < 1e-10:
-        # Constant envelope (rectangular NRZ) - autocorrelation gives no info
-        # Return midpoint of search range as a neutral fallback
-        return float((search_range[0] + search_range[1]) // 2)
-    fft_sub = np.fft.fft(sub, n=2 * len(sub))
-    acf = np.real(np.fft.ifft(np.abs(fft_sub) ** 2))
-    acf = acf[:len(sub)]
-    acf = acf / (acf[0] + 1e-12)
     min_sps, max_sps = search_range
-    max_sps = min(max_sps, len(acf) - 1)
-    if min_sps >= max_sps:
-        return float(min_sps)
-    best_lag = int(np.argmax(acf[min_sps:max_sps + 1])) + min_sps
-    return float(best_lag)
+
+    # Method 2: Non-linear transition envelope
+    diff_env = np.abs(np.diff(iq_samples))
+    sub = diff_env[: min(len(diff_env), 8192)]
+    sub = sub - np.mean(sub)
+    if np.std(sub) > 1e-6:
+        fft_sub = np.fft.fft(sub, n=2 * len(sub))
+        acf = np.real(np.fft.ifft(np.abs(fft_sub) ** 2))[: len(sub)]
+        acf = acf / (acf[0] + 1e-12)
+
+        # Find local peaks above threshold to extract fundamental period
+        peaks = []
+        for lag in range(min_sps + 1, min(max_sps, len(acf) - 2)):
+            if acf[lag] > 0.10 and acf[lag] >= acf[lag - 1] and acf[lag] >= acf[lag + 1]:
+                peaks.append((lag, acf[lag]))
+
+        if peaks:
+            peaks.sort(key=lambda x: x[1], reverse=True)
+            best_lag = peaks[0][0]
+            # Check for fundamental sub-harmonic (e.g. lag 8 when lag 16 is highest)
+            for p_lag, p_val in peaks:
+                if p_lag < best_lag and (best_lag % p_lag == 0) and p_val > 0.55 * peaks[0][1]:
+                    best_lag = p_lag
+            return float(best_lag)
+
+    # Method 3: Power envelope fallback
+    power_env = np.abs(iq_samples) ** 2
+    sub_p = power_env[: min(len(power_env), 8192)]
+    sub_p = sub_p - np.mean(sub_p)
+    if np.std(sub_p) > 1e-6:
+        fft_sub = np.fft.fft(sub_p, n=2 * len(sub_p))
+        acf = np.real(np.fft.ifft(np.abs(fft_sub) ** 2))[: len(sub_p)]
+        acf = acf / (acf[0] + 1e-12)
+        window = acf[min_sps : min(max_sps, len(acf) - 1) + 1]
+        if len(window) > 0:
+            return float(int(np.argmax(window)) + min_sps)
+
+    return float((min_sps + max_sps) // 2)
+
 
 
 def _estimate_noise_variance(iq_samples: np.ndarray) -> float:

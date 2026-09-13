@@ -35,8 +35,9 @@
         .btn-primary { background: linear-gradient(135deg, #0088ff, #00d2ff); color: #000; }
         .btn-primary:hover { opacity: 0.9; }
         .btn-success { background: linear-gradient(135deg, #00b050, #00ff88); color: #000; text-decoration: none; display: block; text-align: center; }
-        .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
+        .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin-bottom: 20px; }
         .kpi-box { background: var(--panel-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; }
+
         .kpi-title { font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; }
         .kpi-val { font-size: 22px; font-weight: 800; color: #fff; margin-top: 6px; }
         .kpi-sub { font-size: 11px; color: var(--accent-green); margin-top: 4px; }
@@ -118,7 +119,18 @@
                     <div class="kpi-val" id="kpi-cfo">--</div>
                     <div class="kpi-sub">M-th Power Extraction</div>
                 </div>
+                <div class="kpi-box">
+                    <div class="kpi-title">Demodulator State</div>
+                    <div class="kpi-val" id="kpi-demod" style="color: var(--accent-orange);">--</div>
+                    <div class="kpi-sub" id="kpi-demod-sub">Symbol Slicer: --</div>
+                </div>
+                <div class="kpi-box">
+                    <div class="kpi-title">Channel Coding (FEC)</div>
+                    <div class="kpi-val" id="kpi-fec" style="color: var(--accent-green); font-size: 16px;">--</div>
+                    <div class="kpi-sub" id="kpi-fec-sub">Blind Parity Check</div>
+                </div>
             </div>
+
 
             <!-- Spectral Plots -->
             <div class="card">
@@ -202,7 +214,18 @@
             document.getElementById('kpi-noise').innerText = `Floor: ${(sum.noise_floor_dbm_hz || -95).toFixed(1)} dBm/Hz`;
             document.getElementById('kpi-cfo').innerText = `${(sum.cfo_hz || 0) > 0 ? '+' : ''}${(sum.cfo_hz || 0).toFixed(1)} Hz`;
 
+            // Demodulator & FEC
+            const demod = data.demodulation || {};
+            const fec = data.fec_identification || {};
+            document.getElementById('kpi-demod').innerText = demod.method || "N/A";
+            document.getElementById('kpi-demod-sub').innerText = demod.bit_count ? `${demod.bit_count} bits sliced` : (demod.method === "FM_AUDIO" ? "Analog Audio" : "Unsupported");
+
+            const stdName = (sum.coding_standard || fec.standard_name || "UNCODED");
+            document.getElementById('kpi-fec').innerText = stdName.length > 20 ? stdName.substring(0, 18) + '..' : stdName;
+            document.getElementById('kpi-fec-sub').innerText = (fec.is_standard_code) ? `Rate ${fec.code_rate || '1/2'}, K=${fec.constraint_length || '7'} (${((fec.confidence || 1) * 100).toFixed(0)}%)` : (fec.identified_fec === "NONE_OR_ANALOG" ? "Analog Audio" : "No Redundancy");
+
             // Plot PSD
+
             if (data.spectrum) {
                 const freqs = data.spectrum.frequencies_hz.map(f => f / 1e3);
                 Plotly.newPlot('psd-plot', [{
@@ -248,7 +271,12 @@
             if (sum.detected_ctcss_tone && sum.detected_ctcss_tone !== "None") {
                 detailsHtml += `<b>Subaudible CTCSS Tone:</b> <span style="color: var(--accent-green);">${sum.detected_ctcss_tone}</span><br>`;
             }
+            if (fec && fec.is_standard_code) {
+                detailsHtml += `<b>Channel Coding:</b> <span style="color: var(--accent-green); font-weight: bold;">${fec.standard_name}</span> (Rate ${fec.code_rate}, K=${fec.constraint_length})<br>`;
+                detailsHtml += `<b>Dual-Parity Syndrome Error:</b> ${fec.syndrome_error_rate !== undefined ? (fec.syndrome_error_rate * 100).toFixed(2) + '%' : '0.00%'}<br>`;
+            }
             document.getElementById('details-box').innerHTML = detailsHtml;
+
 
             // Show PDF Download
             const reportCard = document.getElementById('report-card');

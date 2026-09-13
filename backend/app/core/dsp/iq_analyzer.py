@@ -13,6 +13,7 @@ from .cumulants import compute_higher_order_cumulants, classify_by_cumulants
 from .burst_detector import detect_bursts_hysteresis
 from .noise import estimate_noise_floor_min_stats, calculate_snr
 from .demodulator import demodulate
+from .fec_identifier import identify_channel_code
 
 
 
@@ -66,7 +67,9 @@ def analyze_iq_signal(
         modulation=pred_mod_hoc,
         sample_rate=sample_rate,
         noise_variance=noise_var,
+        baud_rate_hint=None,
     )
+
     # Serialize summary (numpy arrays stay in demod_result for FEC use, not in JSON)
     demod_summary = {
         "method": demod_result["method"],
@@ -75,6 +78,9 @@ def analyze_iq_signal(
         "estimated_baud_hz": demod_result["estimated_baud_hz"],
         "note": demod_result["note"],
     }
+
+    # 6c. Blind FEC & Channel Code Identification (NASA K=7, GSM K=5, or Blind GF(2) Rank)
+    fec_result = identify_channel_code(demod_result.get("hard_bits"), demod_result.get("soft_llrs"))
 
     # 7. Burst Detection (Schmitt Trigger with Hysteresis)
     bursts = detect_bursts_hysteresis(iq_samples, sample_rate)
@@ -99,6 +105,9 @@ def analyze_iq_signal(
             "cfo_hz": inst_params["cfo_hz"],
             "modulation_candidate": pred_mod_hoc,
             "confidence": hoc_conf,
+            "channel_coding": fec_result["identified_fec"],
+            "coding_standard": fec_result["standard_name"],
+            "coding_confidence": fec_result["confidence"],
         },
         "power": power_metrics,
         "bandwidth": {
@@ -110,6 +119,7 @@ def analyze_iq_signal(
         "cumulants": cums,
         "instantaneous": inst_params,
         "demodulation": demod_summary,
+        "fec_identification": fec_result,
         "bursts": bursts,
 
         "constellation": {

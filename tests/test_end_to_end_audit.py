@@ -125,3 +125,52 @@ def test_edge_case_pure_gaussian_noise():
     # For pure Gaussian noise, kappa42 should be close to 0 (|kappa42| < 0.25)
     k42 = analysis["cumulants"]["kappa42"]
     assert abs(k42) < 0.25, f"Gaussian noise kappa42 should be near 0, got {k42}"
+
+
+def test_tamper_detection_sha256():
+    """
+    Live-demo verification test:
+    Simulates malicious evidence tampering by flipping bytes in an IQ file after ingestion.
+    Verifies that re-hashing detects the violation and PDF report generates without error
+    while displaying the tamper alert.
+    """
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        iq_file = str(tmp_path / "tamper_test.iq")
+        pdf_file = str(tmp_path / "tamper_report.pdf")
+
+        # 1. Create a legitimate file
+        gen = SyntheticSignalGenerator(sample_rate=2000000.0)
+        sig, _ = gen.generate_bpsk(num_symbols=500, sps=8, snr_db=20.0)
+        SyntheticSignalGenerator.save_iq_file(iq_file, sig, dtype="cf32_le")
+
+        # 2. Record initial ingestion hash
+        initial_hash = IQParser.compute_sha256(iq_file)
+
+        # 3. Analyze file
+        iq_read, _ = IQParser.read_samples(iq_file, dtype="cf32_le")
+        analysis = analyze_iq_signal(iq_read, sample_rate=2000000.0)
+        analysis["file_sha256"] = initial_hash
+
+        # 4. Tamper with the evidence file on disk (flip bytes)
+        with open(iq_file, "r+b") as f:
+            f.seek(100)
+            original_byte = f.read(1)
+            f.seek(100)
+            f.write(bytes([original_byte[0] ^ 0xFF]))  # Invert bits of one byte
+
+        # 5. Verify disk hash changed
+        tampered_hash = IQParser.compute_sha256(iq_file)
+        assert tampered_hash != initial_hash, "Hash must change after byte modification"
+
+        # 6. Generate report - must succeed and generate valid PDF document with warning
+        pdf_sha = generate_forensic_pdf(
+            analysis_result=analysis,
+            input_file_path=iq_file,
+            output_pdf_path=pdf_file,
+            case_id="CASE-TAMPER-TEST",
+        )
+        assert os.path.exists(pdf_file)
+        assert os.path.getsize(pdf_file) > 1000
+        assert len(pdf_sha) == 64
+

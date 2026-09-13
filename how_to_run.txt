@@ -1,0 +1,173 @@
+﻿===============================================================================
+   🛡️ WAVESCOPE (SIH26147) — QUICK START & EXECUTION GUIDE (how_to_run.txt)
+   Automated IQ & WAV Signal Intelligence & Forensic Analysis Platform
+===============================================================================
+
+Welcome to WaveScope! This guide explains how to install, test, and run the
+entire system from scratch on any standard machine (Windows, Linux, or macOS).
+
+Hardware Requirements:
+  - RAM: 4 GB minimum (runs smoothly on dual-core Core i3/i5)
+  - Internet: Required ONLY for initial `pip install`. After that, WaveScope
+              operates 100% OFFLINE and AIR-GAPPED.
+  - Python: Python 3.10, 3.11, 3.12, or 3.13.
+
+===============================================================================
+STEP 1: CLONE OR EXTRACT THE REPOSITORY
+===============================================================================
+Open your terminal (PowerShell, Command Prompt, or Bash):
+
+    git clone https://github.com/Sudhith/Round_2_SIH_Sudhith_version.git
+    cd Round_2_SIH_Sudhith_version
+
+===============================================================================
+STEP 2: CREATE & ACTIVATE PYTHON VIRTUAL ENVIRONMENT
+===============================================================================
+Creating an isolated environment ensures clean dependencies:
+
+On Windows (PowerShell):
+    python -m venv venv
+    .\venv\Scripts\Activate.ps1
+
+    *Note: If PowerShell shows an "Execution Policy" error, run:
+    Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
+
+On Windows (Command Prompt):
+    python -m venv venv
+    .\venv\Scripts\activate.bat
+
+On Linux / macOS (Bash / Zsh):
+    python3 -m venv venv
+    source venv/bin/activate
+
+===============================================================================
+STEP 3: INSTALL LIGHTWEIGHT DEPENDENCIES
+===============================================================================
+Install the core signal processing, web, and reporting packages:
+
+    pip install -r requirements.txt
+
+*Packages Installed:*
+  - fastapi, uvicorn, python-multipart, pydantic (High-performance API server)
+  - numpy, scipy, soundfile (DSP, Welch PSD, Hilbert, Cumulants, Goertzel)
+  - reportlab, matplotlib (Section 65B forensic PDF generation)
+  - onnxruntime, scikit-learn (Lightweight CPU ML runtime)
+  - pytest (Automated verification test suite)
+
+===============================================================================
+STEP 4: EXECUTE THE AUTOMATED TEST SUITE (VERIFICATION)
+===============================================================================
+Confirm that all 22 algorithms, estimators, and pipelines pass 100%:
+
+    python -m pytest tests/ -v
+
+Expected Output:
+    tests/test_api_endpoints.py::test_api_health PASSED
+    tests/test_api_endpoints.py::test_api_upload_and_analyze_iq PASSED
+    tests/test_demodulator.py::test_bpsk_demodulation_ber PASSED
+    tests/test_demodulator.py::test_qpsk_demodulation_even_bits PASSED
+    tests/test_demodulator.py::test_fm_audio_fallback PASSED
+    tests/test_demodulator.py::test_unsupported_modulation PASSED
+    tests/test_dsp_pipeline.py::test_bpsk_cumulants PASSED
+    tests/test_dsp_pipeline.py::test_qpsk_cumulants PASSED
+    tests/test_dsp_pipeline.py::test_dtmf_detection PASSED
+    tests/test_dsp_pipeline.py::test_welch_psd_peak PASSED
+    tests/test_dsp_pipeline.py::test_occupied_bandwidth PASSED
+    tests/test_end_to_end_audit.py::test_full_iq_pipeline_and_forensic_pdf PASSED
+    tests/test_end_to_end_audit.py::test_full_wav_pipeline PASSED
+    tests/test_end_to_end_audit.py::test_edge_case_zero_energy PASSED
+    tests/test_end_to_end_audit.py::test_edge_case_pure_gaussian_noise PASSED
+    tests/test_end_to_end_audit.py::test_tamper_detection_sha256 PASSED
+    tests/test_fec_identifier.py::test_gf2_rank_properties PASSED
+    tests/test_fec_identifier.py::test_nasa_k7_encoder_and_identifier PASSED
+    tests/test_fec_identifier.py::test_gsm_k5_encoder_and_identifier PASSED
+    tests/test_fec_identifier.py::test_uncoded_stream_rejection PASSED
+    tests/test_fec_identifier.py::test_analog_none_handling PASSED
+    tests/test_fec_identifier.py::test_end_to_end_iq_to_fec PASSED
+
+    ==================== 22 passed in ~2.6s ====================
+
+===============================================================================
+STEP 5: LAUNCH THE LOCAL ENGINE & RADAR DASHBOARD
+===============================================================================
+Start the server:
+
+    uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+
+Now open your web browser and navigate to:
+    👉 Tactical Radar Dashboard:  http://127.0.0.1:8000/
+    👉 Interactive Swagger Docs:  http://127.0.0.1:8000/docs
+    👉 Engine Health Endpoint:    http://127.0.0.1:8000/api/health
+
+===============================================================================
+STEP 6: GENERATE TEST SIGNALS & ANALYZE
+===============================================================================
+To generate pure synthetic test signals with known parameters for calibration:
+
+Open a separate Python terminal or run a one-liner:
+
+    python -c "
+    from dataset_tools.synthetic_generator import SyntheticSignalGenerator
+    gen = SyntheticSignalGenerator(sample_rate=2000000.0)
+
+    # 1. BPSK with CFO and NASA K=7 FEC:
+    sig_bpsk, _ = gen.generate_bpsk(num_symbols=2000, sps=8, snr_db=18.0)
+    SyntheticSignalGenerator.save_iq_file('uploads/demo_bpsk.iq', sig_bpsk)
+
+    # 2. Touch-tone phone dial WAV (DTMF digits 9-8-7-6-*-#):
+    audio, _ = SyntheticSignalGenerator.generate_dtmf_wav('9876*#', sample_rate=8000)
+    SyntheticSignalGenerator.save_wav_file('uploads/demo_dtmf.wav', audio, sample_rate=8000)
+    print('Sample signals saved to uploads/ folder!')
+    "
+
+Now drag and drop `uploads/demo_bpsk.iq` or `uploads/demo_dtmf.wav` into the
+web dashboard at http://127.0.0.1:8000/ to view:
+  - Real-time Welch Power Spectral Density (PSD)
+  - De-rotated IQ Constellation diagram
+  - Live KPI cards: Modulation Class, Bandwidth, SNR, CFO, Sliced Bits, FEC Standard
+  - One-click Download of the Section 65B Forensic PDF Report!
+
+===============================================================================
+STEP 7: LIVE EVIDENCE TAMPER-DETECTION DEMONSTRATION
+===============================================================================
+To show evaluators/judges how WaveScope cryptographically catches evidence
+tampering under Section 65B(4):
+
+Run the automated tamper test:
+    python -m pytest tests/test_end_to_end_audit.py -k test_tamper_detection_sha256 -v
+
+What happens:
+  1. The file is hashed at ingestion with SHA-256.
+  2. One byte in the file on disk is flipped (corrupted).
+  3. Before compiling the PDF report, WaveScope re-hashes the disk file.
+  4. The mismatch is detected, marking the report in RED:
+     "INTEGRITY VIOLATED [TAMPERED] - EVIDENCE CHAIN OF CUSTODY BROKEN"
+
+===============================================================================
+DOCUMENTATION & KNOWLEDGE TRANSFER DOSSIER
+===============================================================================
+For full mathematical proofs, algorithm explanations, and project history:
+  - Checkpoint_Document_13September_Sudhith.md (Complete Master Knowledge Transfer)
+  - demodulator_and_documentation/01_WHAT_WE_DID.md (Gap analysis & inventory)
+  - demodulator_and_documentation/02_HOW_WE_DID_IT_MATHEMATICS_AND_CODE.md (Math & code)
+  - demodulator_and_documentation/03_WHAT_WE_GOT_EMPIRICAL_RESULTS_AND_TESTS.md (Results)
+  - demodulator_and_documentation/04_NEXT_STEPS_ACTION_PLAN.md (Submission roadmap)
+
+===============================================================================
+TROUBLESHOOTING & FAQ
+===============================================================================
+Q: "Address already in use: 127.0.0.1:8000"
+A: Another process is using port 8000. Specify another port:
+   uvicorn backend.main:app --host 127.0.0.1 --port 8080
+
+Q: "ModuleNotFoundError: No module named 'app'"
+A: Always run pytest or Python from the repository root directory. The root
+   and backend/ directories are automatically mapped.
+
+Q: Can this run completely offline without an internet connection?
+A: YES, 100%. Once `pip install -r requirements.txt` is run once, all DSP math,
+   slicers, parsers, and UI scripts operate locally with zero cloud calls.
+
+===============================================================================
+WaveScope SIH26147 | Sovereign Defense Signal Intelligence Engine
+===============================================================================

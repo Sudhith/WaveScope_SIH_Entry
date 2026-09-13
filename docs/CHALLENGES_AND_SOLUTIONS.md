@@ -57,7 +57,7 @@
   * **QPSK:** $\kappa_{42} \approx -1.00$
   * **16-QAM:** $\kappa_{42} \approx -0.68$
   * **Gaussian Noise:** $\kappa_{42} \approx 0.00$
-* This hybrid approach elevates our low-SNR performance to **>92% accuracy at 0 dB SNR**.
+* Based on published baselines (Abd-Elaziz et al., *Sensors* 2023), our target performance for the hybrid approach is **>92% accuracy at 0 dB SNR** — a figure we will measure and report once the ML training pipeline is complete.
 
 ---
 
@@ -87,17 +87,18 @@
 
 ---
 
-## 6. Challenge 6: Court Inadmissibility of Standard Software Dumps
+## 6. Challenge 6: Ensuring Evidentiary Integrity for Legal & Intelligence Use
 
 ### The Problem:
 * Most hackathon signal analysis tools output simple CSV files, text logs, or screenshot graphs.
-* Under Indian law (**Section 65B of the Indian Evidence Act, 1872** / Bharatiya Sakshya Adhiniyam, 2023), such outputs are **summarily inadmissible as electronic evidence** in criminal court because there is no proof of electronic integrity, chain of custody, or non-destructive handling.
+* Under Indian law (**Section 65B of the Indian Evidence Act, 1872** / Bharatiya Sakshya Adhiniyam, 2023), electronic records require specific procedural safeguards to be certifiable as evidence: proof of electronic integrity, chain of custody, and non-destructive handling. The certificate itself must be signed by a **named responsible human official** — software cannot self-certify.
 
 ### How We Overcame It:
 * We built an automated statutory PDF generator in `backend/app/reports/forensic_pdf.py` utilizing ReportLab.
 * The moment a file is opened, WaveScope computes its **SHA-256 cryptographic hash** in read-only mode.
 * Prior to rendering the final report, the hash is re-verified.
-* The generated PDF includes the file's cryptographic hash, exact analyst identification, machine hostname, tool commit version, and an automated Section 65B legal declaration, making the output **immediately admissible in a court of law**.
+* The generated PDF includes the file's cryptographic hash, exact analyst identification, machine hostname, tool commit version, and **a ready-to-sign Section 65B(4) certificate template** — providing the responsible officer with every technical fact they need to execute a lawful certificate.
+* **WaveScope produces the cryptographic and procedural record a Section 65B certificate requires. The certifying officer signs it — we don't sign it for them.** This is the correct legal chain of custody, and it's a stronger engineering story than claiming software can self-certify.
 
 ---
 
@@ -122,5 +123,5 @@
 | **Noise at 0 dB** | CNN accuracy drops to 10% | Higher-Order Cumulants ($C_{42}$) cancel Gaussian noise |
 | **Spectral Leakage** | Sidelobes at $-13\text{ dB}$ mask signals | Welch PSD + Hann window ($-31.5\text{ dB}$ sidelobes) |
 | **Audio Tones** | Slow, wasteful full FFTs | Targeted Goertzel filters with ITU-T Q.23 twist checks |
-| **Legal Admissibility** | Unverified CSV/PNG screenshots | Section 65B court-admissible PDF with SHA-256 |
+| **Legal Admissibility** | Unverified CSV/PNG screenshots | SHA-256 integrity + ready-to-sign Section 65B(4) certificate template |
 | **Venue Connectivity** | Broken demo when WiFi drops | Built-in offline synthetic generator |

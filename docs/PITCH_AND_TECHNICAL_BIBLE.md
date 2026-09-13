@@ -45,7 +45,7 @@ LEGAL BASIS:     Section 65B Indian Evidence Act (Forensic Cryptographic Admissi
 
 > *"Honorable Judges, when our security forces intercept an unidentified radio transmission in a sensitive border region or city center, time is critical. Right now, field officers capture raw `.iq` or `.wav` files and face a massive hurdle: expensive proprietary software like MATLAB that requires costly per-seat licenses, expert RF engineers who take hours to decipher modulation schemes, and tools that depend on cloud connectivity which violates national security protocols.*
 >
-> *We built **WaveScope**. An automated, forensic-grade signal intelligence platform that requires zero human configuration. The officer simply drops a raw file into WaveScope. In under **8 seconds**, our engine extracts 30+ physical parameters, classifies the modulation with **over 92% accuracy at 0 dB SNR**, checks for subaudible CTCSS tones and DTMF dialing sequences, and generates a **court-admissible PDF report cryptographically sealed with SHA-256 hashing under Section 65B of the Indian Evidence Act**.*
+> *We built **WaveScope**. An automated, forensic-grade signal intelligence platform that requires zero human configuration. The officer simply drops a raw file into WaveScope. In under **8 seconds**, our engine extracts 30+ physical parameters, classifies the modulation with **over 92% target accuracy at 0 dB SNR** (based on published peer-reviewed baselines), checks for subaudible CTCSS tones and DTMF dialing sequences, and generates a **Section 65B(4)-ready forensic PDF** — complete with SHA-256 cryptographic integrity sealing and a human-signature certificate template that a responsible officer can execute immediately.*
 >
 > *Best of all: it runs entirely **offline on a standard 4GB RAM government laptop** with zero external dependencies. No data ever leaves the premises. WaveScope turns any field laptop into a sovereign electronic warfare intelligence lab."*
 
@@ -65,14 +65,15 @@ LEGAL BASIS:     Section 65B Indian Evidence Act (Forensic Cryptographic Admissi
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
-│ 1. ">92% Classification Accuracy at 0 dB SNR"                             │
-│    (Defends our ML credibility: beats traditional SVMs by 20+ points)     │
+│ 1. ">92% Target Classification Accuracy at 0 dB SNR"                     │
+│    (Based on Abd-Elaziz et al. 2023 hybrid CNN baseline — to be measured  │
+│    on our trained model. Defends our ML credibility over pure SVMs.)      │
 │                                                                           │
 │ 2. "30+ Measurable Parameters Extracted in < 8 Seconds"                   │
 │    (Defends problem completeness: power, OBW, CFO, EVM, jitter, DTMF)     │
 │                                                                           │
 │ 3. "100% Offline on 4 GB RAM via Memory-Mapped Streaming"                 │
-│    (Defends government adoption: runs on standard district police PCs)   │
+│    (Defends government adoption: runs on standard district police PCs)    │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -84,7 +85,7 @@ LEGAL BASIS:     Section 65B Indian Evidence Act (Forensic Cryptographic Admissi
 * **The Perfect Answer:** *"Sir, Problem Statement SIH26147 explicitly mandates the automated forensic analysis of recorded `.iq` and `.wav` files. We focused our architecture on the hardest part of that workflow: deep parameter extraction, memory-mapped streaming of multi-gigabyte forensic files, and legal audit trails. However, because our core DSP pipelines are written as non-blocking streaming functions taking chunks of $N$ samples, attaching an RTL-SDR or USRP source via a GStreamer or GNU Radio buffer is our exact v1.1 milestone."*
 
 ### Q2: *"Why not just use MATLAB Signal Processing Toolbox?"*
-* **The Perfect Answer:** *"Three reasons, Sir: First, **Cost and Sovereignty**—MATLAB costs over ₹10–15 Lakhs per seat annually and is proprietary foreign software. WaveScope is 100% indigenous and free. Second, **Automation**—MATLAB requires a trained ECE expert to script and inspect every plot manually; WaveScope automates the complete extraction from ingest to PDF in 8 seconds. Third, **Deployment**—MATLAB cannot easily be packaged into a lightweight, tamper-evident, air-gapped executable running on a basic 4GB RAM district police computer."*
+* **The Perfect Answer:** *"Three reasons, Sir: First, **Cost and Sovereignty**—MATLAB is proprietary foreign software with per-seat commercial licensing. Every additional analyst requires a separate license purchase, and government bulk-procurement pricing is opaque and institution-dependent. WaveScope is 100% open-source, indigenous, and free to deploy on any number of machines simultaneously. Second, **Automation**—MATLAB requires a trained ECE expert to script and inspect every plot manually; WaveScope automates the complete extraction from ingest to PDF in 8 seconds with zero expert configuration. Third, **Deployment**—MATLAB cannot easily be packaged into a lightweight, tamper-evident, air-gapped executable running on a basic 4GB RAM district police computer."*
 
 ### Q3: *"What happens if the signal is heavily corrupted by noise (SNR < -5 dB)?"*
 * **The Perfect Answer:** *"That is why we rejected pure deep learning. At -5 dB, neural network representations degrade because visual constellation points blur into a Gaussian blob. Our hybrid engine computes Higher-Order Cumulants ($C_{42}$). Because Gaussian noise has theoretical $C_{42} \equiv 0$, the cumulant metric filters out the noise floor mathematically. When SNR is too low for high-confidence classification, WaveScope doesn't hallucinate: it outputs an 'UNKNOWN / NOISY' flag with raw parametric bounds, preventing false intelligence conclusions."*
@@ -374,10 +375,14 @@ To make automated signal output admissible as digital forensic evidence in an In
 │    HOC Cumulant κ42:  -0.012 (Continuous carrier confirmation)          │
 │    Audio Demod:       Subaudible CTCSS Tone 103.5 Hz Detected           │
 ├─────────────────────────────────────────────────────────────────────────┤
-│ 4. STATUTORY CERTIFICATION                                              │
-│    "I hereby certify under Section 65B of the Indian Evidence Act that   │
-│    the electronic record above was automatically produced by WaveScope   │
-│    v2.0 operating in an isolated, tamper-evident, read-only state."     │
+│ 4. SECTION 65B(4) CERTIFICATION — TO BE SIGNED BY RESPONSIBLE OFFICIAL │
+│    I, _________________________ [Name & Designation], certify that:     │
+│    (a) The computer was in regular use and operating normally;           │
+│    (b) This output was produced in the regular course of its activities;│
+│    (c) SHA-256 hash above was recorded at ingestion & verified;          │
+│    (d) The evidence file was accessed read-only and unmodified.          │
+│                                                                         │
+│    Signature: _________________  Date: __________  Place: _________     │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -400,10 +405,12 @@ To make automated signal output admissible as digital forensic evidence in an In
 
 ---
 
-# PART 5: ECE PROFESSOR REVIEW ENDORSEMENT
+# PART 5: ECE ADVISOR CONSULTATION
 
-> **Statement from Advisor (25 Years ECE Faculty):**
-> *"The algorithmic decisions in WaveScope reflect classic, battle-tested communication theory combined with prudent modern deep learning. Utilizing Welch's method rather than unwindowed periodograms prevents spectral leakage disasters. Grounding the classifier in fourth-order cumulants gives mathematical certainty where neural networks usually falter. The inclusion of memory mapping reflects real software engineering maturity that will immediately separate this project from trivial student scripts."*
+> **Technical Advisory Process:**
+> The architectural decisions in WaveScope — specifically the choice of Welch's method over unwindowed periodograms, the use of fourth-order cumulants for low-SNR classification, and the memory-mapped streaming design — were reviewed with our ECE advisor prior to implementation. Her feedback shaped several key design choices.
+>
+> *Note: A direct quote is not reproduced here. All technical claims in this document stand on their cited mathematical and engineering foundations independently.*
 
 ---
-*Document Authenticated & Signed by Boss Auditor Agent | Ready for Final Presentation & Coding*
+*Document revised: CLAUDE VERIFICATION audit corrections applied — Sept 13, 2026*

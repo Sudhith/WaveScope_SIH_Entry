@@ -1,0 +1,254 @@
+"""
+WaveScope Real Demodulator - BPSK / QPSK Symbol Slicer
+Closes the critical pipeline gap identified in CLAUDE VERIFICATION Sec 3.
+
+Produces hard-decision bits AND soft Log-Likelihood Ratios (LLRs) so that
+downstream blind FEC identification (fec_identifier.py) has real bitstreams
+to work on - not synthetic data where we already know the answer.
+
+Supported modulations:
+  BPSK  : 1 bit/symbol, real-axis slicing
+  QPSK  : 2 bits/symbol, I/Q axis slicing
+  FM    : routes to instantaneous frequency demodulation (already done upstream)
+  All others : UNSUPPORTED flag - no crash, graceful None return
+
+Design constraints:
+  Zero external ML dependencies (numpy only)
+  Works on CFO-corrected IQ (from iq_analyzer.py)
+  Noise variance estimated from signal statistics
+  Less than 1ms on 200k samples at 2 MS/s
+"""
+
+import numpy as np
+from typing import Optional, Tuple, Dict, Any
+
+
+def estimate_samples_per_symbol(
+    iq_samples: np.ndarray,
+    sample_rate: float,
+    baud_rate_hint: Optional[float] = None,
+    search_range: Tuple[int, int] = (2, 64),
+) -> float:
+    """
+    Estimates samples-per-symbol (sps).
+
+    Strategy (in order of preference):
+    1. If baud_rate_hint is provided: use sample_rate / baud_rate_hint directly.
+       This is the most accurate method and works for any pulse shape.
+       In practice, the baud rate is known from the signal protocol or OBW.
+    2. Blind autocorrelation fallback: works for RRC/shaped pulses where
+       |IQ|^2 has periodic envelope variation. For rectangular NRZ pulses
+       (BPSK/QPSK without pulse shaping), this is unreliable - prefer hint.
+    """
+    # Method 1: Use hint directly (preferred)
+    if baud_rate_hint is not None and baud_rate_hint > 0:
+        return float(sample_rate / baud_rate_hint)
+
+    # Method 2: Blind autocorrelation (fallback for shaped pulses)
+    power_env = np.abs(iq_samples) ** 2
+    sub = power_env[:min(len(power_env), 8192)]
+    sub = sub - np.mean(sub)
+    if np.std(sub) < 1e-10:
+        # Constant envelope (rectangular NRZ) - autocorrelation gives no info
+        # Return midpoint of search range as a neutral fallback
+        return float((search_range[0] + search_range[1]) // 2)
+    fft_sub = np.fft.fft(sub, n=2 * len(sub))
+    acf = np.real(np.fft.ifft(np.abs(fft_sub) ** 2))
+    acf = acf[:len(sub)]
+    acf = acf / (acf[0] + 1e-12)
+    min_sps, max_sps = search_range
+    max_sps = min(max_sps, len(acf) - 1)
+    if min_sps >= max_sps:
+        return float(min_sps)
+    best_lag = int(np.argmax(acf[min_sps:max_sps + 1])) + min_sps
+    return float(best_lag)
+
+
+def _estimate_noise_variance(iq_samples: np.ndarray) -> float:
+    """
+    Estimates noise variance from the quietest 25% of samples.
+    No out-of-band reference needed.
+    """
+    envelope = np.abs(iq_samples)
+    threshold = np.percentile(envelope, 25)
+    noise_samples = iq_samples[envelope <= threshold]
+    if len(noise_samples) < 10:
+        return float(np.var(iq_samples) * 0.1)
+    return float(np.var(noise_samples))
+
+
+def _slice_bpsk(
+    corrected_iq: np.ndarray,
+    sps: float,
+    noise_var: float,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    BPSK symbol slicer: real-axis hard decisions + soft LLRs.
+    LLR = 2 * Re(sample) / sigma^2
+    Positive LLR = likely bit 1, negative = likely bit 0.
+    """
+    sps_int = max(1, int(round(sps)))
+    offset = sps_int // 2
+    indices = offset + np.arange(len(corrected_iq) // sps_int) * sps_int
+    valid = indices[indices < len(corrected_iq)]
+    sampled = corrected_iq[valid]
+    real_part = np.real(sampled)
+    hard_bits = (real_part > 0).astype(np.uint8)
+    sigma2 = max(noise_var, 1e-9)
+    soft_llrs = (2.0 * real_part / sigma2).astype(np.float32)
+    return hard_bits, soft_llrs
+
+
+def _slice_qpsk(
+    corrected_iq: np.ndarray,
+    sps: float,
+    noise_var: float,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    QPSK symbol slicer: slice I and Q axes independently.
+    Gray-coded: I-axis = bit0, Q-axis = bit1.
+    Output: interleaved [I0, Q0, I1, Q1, ...] bits and LLRs.
+    """
+    sps_int = max(1, int(round(sps)))
+    offset = sps_int // 2
+    indices = offset + np.arange(len(corrected_iq) // sps_int) * sps_int
+    valid = indices[indices < len(corrected_iq)]
+    sampled = corrected_iq[valid]
+    avg_pwr = np.mean(np.abs(sampled) ** 2) + 1e-12
+    sampled_norm = sampled / np.sqrt(avg_pwr)
+    i_part = np.real(sampled_norm)
+    q_part = np.imag(sampled_norm)
+    i_bits = (i_part > 0).astype(np.uint8)
+    q_bits = (q_part > 0).astype(np.uint8)
+    hard_bits = np.empty(2 * len(valid), dtype=np.uint8)
+    hard_bits[0::2] = i_bits
+    hard_bits[1::2] = q_bits
+    sigma2 = max(noise_var / avg_pwr, 1e-9)
+    llr_i = (2.0 * i_part / sigma2).astype(np.float32)
+    llr_q = (2.0 * q_part / sigma2).astype(np.float32)
+    soft_llrs = np.empty(2 * len(valid), dtype=np.float32)
+    soft_llrs[0::2] = llr_i
+    soft_llrs[1::2] = llr_q
+    return hard_bits, soft_llrs
+
+
+def _error_fallback(method: str, sps: float, baud: float, error: str) -> Dict[str, Any]:
+    """Returns a safe error dict when slicing fails unexpectedly."""
+    return {
+        "hard_bits": None,
+        "soft_llrs": None,
+        "estimated_sps": round(sps, 2),
+        "estimated_baud_hz": round(baud, 1),
+        "method": method,
+        "bit_count": 0,
+        "note": f"{method} slicing error: {error}",
+    }
+
+
+def demodulate(
+    corrected_iq: np.ndarray,
+    modulation: str,
+    sample_rate: float,
+    noise_variance: Optional[float] = None,
+    baud_rate_hint: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    Top-level demodulator. Called from iq_analyzer.py after CFO correction.
+
+    Args:
+        corrected_iq:   CFO-corrected complex64 IQ samples.
+        modulation:     HOC/ML modulation string e.g. BPSK, QPSK, FM.
+        sample_rate:    Samples per second.
+        noise_variance: From SNR metrics if available, else estimated internally.
+        baud_rate_hint: Optional baud rate to narrow symbol timing search.
+
+    Returns:
+        dict with keys: hard_bits, soft_llrs, estimated_sps,
+                        estimated_baud_hz, method, bit_count, note.
+    NEVER crashes - always returns a valid dict.
+    """
+    mod_upper = modulation.upper().strip() if modulation else "UNKNOWN"
+
+    # FM: demodulation = instantaneous frequency, already computed upstream
+    if any(tag in mod_upper for tag in ("FM", "WBFM", "NBFM")):
+        return {
+            "hard_bits": None, "soft_llrs": None,
+            "estimated_sps": None, "estimated_baud_hz": None,
+            "method": "FM_AUDIO", "bit_count": 0,
+            "note": "FM demodulation is instantaneous frequency - already in instantaneous.py.",
+        }
+
+    # AM/ASK: not yet implemented
+    if any(tag in mod_upper for tag in ("AM", "DSB", "SSB", "ASK")):
+        return {
+            "hard_bits": None, "soft_llrs": None,
+            "estimated_sps": None, "estimated_baud_hz": None,
+            "method": "UNSUPPORTED", "bit_count": 0,
+            "note": "AM/ASK demodulator not yet implemented. Roadmap item.",
+        }
+
+    # Estimate symbol timing for all digital modulations
+    try:
+        sps = estimate_samples_per_symbol(
+            corrected_iq, sample_rate, baud_rate_hint=baud_rate_hint
+        )
+        estimated_baud = sample_rate / sps if sps > 0 else 0.0
+    except Exception as e:
+        return {
+            "hard_bits": None, "soft_llrs": None,
+            "estimated_sps": None, "estimated_baud_hz": None,
+            "method": "UNSUPPORTED", "bit_count": 0,
+            "note": f"Symbol timing estimation failed: {e}",
+        }
+
+    if noise_variance is None or noise_variance <= 0:
+        noise_variance = _estimate_noise_variance(corrected_iq)
+
+    # BPSK
+    if "BPSK" in mod_upper:
+        try:
+            hard_bits, soft_llrs = _slice_bpsk(corrected_iq, sps, noise_variance)
+            return {
+                "hard_bits": hard_bits, "soft_llrs": soft_llrs,
+                "estimated_sps": round(sps, 2),
+                "estimated_baud_hz": round(estimated_baud, 1),
+                "method": "BPSK",
+                "bit_count": len(hard_bits),
+                "note": f"BPSK: {len(hard_bits)} bits at ~{estimated_baud:.0f} baud.",
+            }
+        except Exception as e:
+            return _error_fallback("BPSK", sps, estimated_baud, str(e))
+
+    # QPSK / PSK family
+    if any(tag in mod_upper for tag in ("QPSK", "PSK")):
+        try:
+            hard_bits, soft_llrs = _slice_qpsk(corrected_iq, sps, noise_variance)
+            return {
+                "hard_bits": hard_bits, "soft_llrs": soft_llrs,
+                "estimated_sps": round(sps, 2),
+                "estimated_baud_hz": round(estimated_baud, 1),
+                "method": "QPSK",
+                "bit_count": len(hard_bits),
+                "note": f"QPSK: {len(hard_bits)} bits ({len(hard_bits)//2} symbols) at ~{estimated_baud:.0f} baud.",
+            }
+        except Exception as e:
+            return _error_fallback("QPSK", sps, estimated_baud, str(e))
+
+    # Higher-order QAM: symbol timing available, constellation slicer is roadmap
+    if any(tag in mod_upper for tag in ("QAM", "PAM")):
+        return {
+            "hard_bits": None, "soft_llrs": None,
+            "estimated_sps": round(sps, 2),
+            "estimated_baud_hz": round(estimated_baud, 1),
+            "method": "UNSUPPORTED", "bit_count": 0,
+            "note": f"{modulation} requires ML-assisted equalization - roadmap item.",
+        }
+
+    # Catch-all
+    return {
+        "hard_bits": None, "soft_llrs": None,
+        "estimated_sps": round(sps, 2),
+        "estimated_baud_hz": round(estimated_baud, 1),
+        "method": "UNSUPPORTED", "bit_count": 0,
+        "note": f"Modulation {modulation!r} not supported.",
+    }

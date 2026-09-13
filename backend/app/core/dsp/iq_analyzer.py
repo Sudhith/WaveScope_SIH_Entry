@@ -12,6 +12,8 @@ from .instantaneous import extract_instantaneous_parameters, correct_carrier_off
 from .cumulants import compute_higher_order_cumulants, classify_by_cumulants
 from .burst_detector import detect_bursts_hysteresis
 from .noise import estimate_noise_floor_min_stats, calculate_snr
+from .demodulator import demodulate
+
 
 
 def analyze_iq_signal(
@@ -56,6 +58,24 @@ def analyze_iq_signal(
     cums = compute_higher_order_cumulants(corrected_iq)
     pred_mod_hoc, hoc_conf = classify_by_cumulants(cums)
 
+    # 6b. Real Demodulation -> hard bits + soft LLRs for downstream FEC
+    # Noise variance from SNR metrics for accurate LLR scaling.
+    noise_var = snr_metrics.get("noise_variance", None)
+    demod_result = demodulate(
+        corrected_iq=corrected_iq,
+        modulation=pred_mod_hoc,
+        sample_rate=sample_rate,
+        noise_variance=noise_var,
+    )
+    # Serialize summary (numpy arrays stay in demod_result for FEC use, not in JSON)
+    demod_summary = {
+        "method": demod_result["method"],
+        "bit_count": demod_result["bit_count"],
+        "estimated_sps": demod_result["estimated_sps"],
+        "estimated_baud_hz": demod_result["estimated_baud_hz"],
+        "note": demod_result["note"],
+    }
+
     # 7. Burst Detection (Schmitt Trigger with Hysteresis)
     bursts = detect_bursts_hysteresis(iq_samples, sample_rate)
 
@@ -89,7 +109,9 @@ def analyze_iq_signal(
         },
         "cumulants": cums,
         "instantaneous": inst_params,
+        "demodulation": demod_summary,
         "bursts": bursts,
+
         "constellation": {
             "i": np.real(sampled_constellation).tolist(),
             "q": np.imag(sampled_constellation).tolist(),

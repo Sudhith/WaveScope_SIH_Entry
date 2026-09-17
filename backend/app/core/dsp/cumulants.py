@@ -61,6 +61,10 @@ def compute_higher_order_cumulants(x: np.ndarray) -> Dict[str, Any]:
     fft_p4 = np.abs(np.fft.fftshift(np.fft.fft(p4)))
     p4_peak_ratio = float(np.max(fft_p4) / (np.mean(fft_p4) + 1e-12))
 
+    # Amplitude Coefficient of Variation (sigma_A / mu_A)
+    # Distinguishes constant-envelope PSK from multi-amplitude QAM (Hemanth Phase 2C)
+    amplitude_cv = float(np.std(amp) / (np.mean(amp) + 1e-12))
+
     return {
         "c21_power": float(np.real(c21)),
         "c20_mag": float(np.abs(c20)),
@@ -71,6 +75,7 @@ def compute_higher_order_cumulants(x: np.ndarray) -> Dict[str, Any]:
         "papr_linear": round(papr, 3),
         "papr_db": round(papr_db, 2),
         "kurtosis_amp": round(kurtosis_amp, 3),
+        "amplitude_cv": round(amplitude_cv, 4),
         "p2_peak_ratio": round(p2_peak_ratio, 2),
         "p4_peak_ratio": round(p4_peak_ratio, 2),
     }
@@ -81,8 +86,9 @@ def classify_by_cumulants(
     snr_db: Optional[float] = None,
 ) -> Tuple[str, float]:
     """
-    Expert heuristic classifier with SNR-aware cumulant de-biasing
-    and M-th power harmonic line detection (Swami & Mendel / Dobre IEEE standard).
+    Expert heuristic classifier with SNR-aware cumulant de-biasing,
+    M-th power harmonic line detection, and Hemanth XPLORE Phase 2C
+    exponential amplitude_cv boundary compensation.
     Accurately classifies modulations even in noisy, low-SNR channels (down to 0 dB).
     """
     k42 = cums.get("kappa42", 0.0)
@@ -90,6 +96,7 @@ def classify_by_cumulants(
     papr_db = cums.get("papr_db", 0.0)
     p2_ratio = cums.get("p2_peak_ratio", 1.0)
     p4_ratio = cums.get("p4_peak_ratio", 1.0)
+    amp_cv = cums.get("amplitude_cv", 0.0)
 
     # Multi-Carrier / FDM Transponder (e.g. UHF-FO, SATCOM transponder comb):
     # High PAPR (>= 13 dB), near-zero or positive kappa42, circularity near zero
@@ -103,18 +110,31 @@ def classify_by_cumulants(
         snr_factor = ((rho + 1.0) / rho) ** 2
         eff_k42 = k42 * min(4.0, snr_factor)
 
+    # Hemanth XPLORE Phase 2C: Exponential SNR-conditioned boundary for amplitude_cv
+    # boundary(SNR) = floor + amplitude * exp(-max(0, SNR) / scale)
+    # Optimal frozen parameters: floor = 0.285, amplitude = 0.11, scale = 3.0 dB
+    effective_snr = snr_db if snr_db is not None else 10.0
+    cv_boundary = 0.285 + 0.11 * float(np.exp(-max(0.0, effective_snr) / 3.0))
+
     # BPSK: kappa42 ≈ -2.0, circularity ≈ 1.0 (or prominent squaring peak at 2*fc)
     if (eff_k42 < -1.4 or p2_ratio >= 4.5) and circ > 0.45:
         conf = min(0.98, max(0.65, 1.0 - abs(eff_k42 - (-2.0))))
         return "BPSK", conf
 
-    # QPSK / 4-QAM: kappa42 ≈ -1.0, circularity ≈ 0.0 (or prominent 4th power peak at 4*fc)
+    # 16-QAM vs QPSK disambiguation via Phase 2C amplitude_cv boundary
+    is_multi_amplitude = (amp_cv > cv_boundary)
+
+    # QPSK / 4-QAM: kappa42 ≈ -1.0, circularity ≈ 0.0, single amplitude ring
     if (-1.35 <= eff_k42 <= -0.75 or (p4_ratio >= 4.5 and eff_k42 < -0.35)) and circ < 0.25:
+        if is_multi_amplitude and eff_k42 > -0.80:
+            return "16-QAM", 0.88
         conf = min(0.95, max(0.65, 1.0 - abs(eff_k42 - (-1.0))))
         return "QPSK", conf
 
-    # 16-QAM: kappa42 ≈ -0.68, circularity ≈ 0.0
+    # 16-QAM: kappa42 ≈ -0.68, circularity ≈ 0.0, multi-amplitude ring
     if (-0.85 <= eff_k42 <= -0.45 or (p4_ratio >= 4.0 and -0.65 <= eff_k42 <= -0.15)) and circ < 0.25:
+        if not is_multi_amplitude and eff_k42 < -0.72:
+            return "QPSK", 0.85
         conf = min(0.92, max(0.60, 1.0 - abs(eff_k42 - (-0.68))))
         return "16-QAM", conf
 

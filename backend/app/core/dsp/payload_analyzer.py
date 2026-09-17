@@ -1,4 +1,4 @@
-﻿"""
+"""
 WaveScope Blind Payload & Message Extraction Engine
 Analyzes demodulated bitstreams to identify:
 1. Human-readable ASCII / UTF-8 strings across all 8 bit-phase alignments
@@ -107,6 +107,27 @@ def scan_sync_patterns(bit_str: str) -> List[Dict[str, Any]]:
     return detected
 
 
+def destuff_hdlc(bit_array: np.ndarray) -> np.ndarray:
+    """Removes stuffed zeros after five consecutive ones in HDLC frame data."""
+    destuffed = []
+    ones = 0
+    for b in bit_array:
+        if ones == 5:
+            if b == 0:
+                ones = 0
+                continue  # Drop stuffed 0
+            elif b == 1:
+                ones = 0
+                destuffed.append(b)
+                continue
+        destuffed.append(b)
+        if b == 1:
+            ones += 1
+        else:
+            ones = 0
+    return np.array(destuffed, dtype=np.uint8)
+
+
 def analyze_payload(hard_bits: Optional[np.ndarray]) -> Dict[str, Any]:
     """
     Master payload analysis on demodulated bits.
@@ -136,20 +157,54 @@ def analyze_payload(hard_bits: Optional[np.ndarray]) -> Dict[str, Any]:
 
     best_strings = []
     best_shift = 0
+    best_order = "big"
+    best_inv = False
 
-    for shift in range(8):
-        shifted_bits = hard_bits[shift:]
-        n_bytes = len(shifted_bits) // 8
-        if n_bytes == 0:
-            continue
-        byte_arr = np.packbits(shifted_bits[:n_bytes * 8])
-        found = extract_ascii_strings(byte_arr, min_len=4)
-        if len("".join(found)) > len("".join(best_strings)):
-            best_strings = found
-            best_shift = shift
+    # 1. Blind sweep across polarities, endianness (MSB/LSB first), and bit shifts
+    for inv in [False, True]:
+        test_bits = (1 - hard_bits) if inv else hard_bits
+        for order in ["big", "little"]:
+            for shift in range(8):
+                shifted_bits = test_bits[shift:]
+                n_bytes = len(shifted_bits) // 8
+                if n_bytes == 0:
+                    continue
+                byte_arr = np.packbits(shifted_bits[:n_bytes * 8], bitorder=order)
+                found = extract_ascii_strings(byte_arr, min_len=4)
+                total_len = sum(len(s) for s in found)
+                best_len = sum(len(s) for s in best_strings)
+                if total_len > best_len:
+                    best_strings = found
+                    best_shift = shift
+                    best_order = order
+                    best_inv = inv
 
+    # 2. Check for HDLC destuffed packet text if HDLC flag (0x7E) was found
+    if sync_words and any("HDLC" in sw["name"] for sw in sync_words):
+        hdlc_match = next(sw for sw in sync_words if "HDLC" in sw["name"])
+        after_flag = hard_bits[hdlc_match["bit_offset"] + 8:]
+        if len(after_flag) >= 16:
+            destuffed_bits = destuff_hdlc(after_flag)
+            for order in ["big", "little"]:
+                for shift in range(8):
+                    sub = destuffed_bits[shift:]
+                    n_b = len(sub) // 8
+                    if n_b >= 4:
+                        b_arr = np.packbits(sub[:n_b * 8], bitorder=order)
+                        found = extract_ascii_strings(b_arr, min_len=4)
+                        if sum(len(s) for s in found) > sum(len(s) for s in best_strings):
+                            best_strings = found
+                            best_shift = shift
+                            best_order = order
+                            best_inv = False
+
+    active_bits = (1 - hard_bits) if best_inv else hard_bits
     base_bytes = np.packbits(hard_bits[: (n_bits // 8) * 8])
-    aligned_bytes = np.packbits(hard_bits[best_shift : ((n_bits - best_shift) // 8) * 8]) if best_shift != 0 else base_bytes
+    aligned_bytes = (
+        np.packbits(active_bits[best_shift : ((n_bits - best_shift) // 8) * 8], bitorder=best_order)
+        if (best_shift != 0 or best_inv or best_order != "big")
+        else base_bytes
+    )
 
     entropy = compute_shannon_entropy(base_bytes)
     if entropy > 7.4:

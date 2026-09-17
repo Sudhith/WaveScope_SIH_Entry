@@ -6,6 +6,7 @@ Embeds cryptographic SHA-256 integrity hashes, operator custody details, and spe
 
 import io
 import os
+import html
 import hashlib
 from datetime import datetime
 from typing import Dict, Any, Optional
@@ -255,9 +256,11 @@ def generate_forensic_pdf(
     entropy_desc = payload.get("entropy_assessment", "N/A")
     sync_words = payload.get("sync_words", [])
 
+    esc_msg = html.escape(str(det_msg))
+    esc_desc = html.escape(str(entropy_desc))
     payload_summary_html = (
-        f"<b>Extracted Plaintext / Telemetry:</b> <font color='#006622'><b>{det_msg}</b></font><br/>"
-        f"<b>Shannon Information Entropy:</b> {entropy_val:.2f} bits/byte ({entropy_desc})<br/>"
+        f"<b>Extracted Plaintext / Telemetry:</b> <font color='#006622'><b>{esc_msg}</b></font><br/>"
+        f"<b>Shannon Information Entropy:</b> {entropy_val:.2f} bits/byte ({esc_desc})<br/>"
         f"<b>Demodulated Bit Slices:</b> {demod.get('bit_count', 0):,} bits at ~{demod.get('estimated_baud_hz', 0)/1e3:.1f} kBd<br/>"
     )
     story.append(Paragraph(payload_summary_html, styles["Normal"]))

@@ -65,3 +65,19 @@ def test_api_upload_and_analyze_iq():
     assert pdf_resp.status_code == 200
     assert pdf_resp.headers["content-type"] == "application/pdf"
     assert len(pdf_resp.content) > 1000  # Non-empty valid PDF bytes
+
+    # 5. Request Forensic Text Docket via HTTP GET
+    txt_resp = client.get("/api/report/test_api_bpsk.iq/txt?sample_rate=1000000.0&center_freq=433.92e6")
+    assert txt_resp.status_code == 200
+    assert "text/plain" in txt_resp.headers["content-type"]
+    assert "SECTION 65B INDIAN EVIDENCE ACT" in txt_resp.text
+    assert "Modulation Class       : BPSK" in txt_resp.text
+
+    # 6. Request JSON and CSV Exports
+    json_resp = client.get("/api/report/test_api_bpsk.iq/json?sample_rate=1000000.0&center_freq=433.92e6")
+    assert json_resp.status_code == 200
+    assert json_resp.headers["content-type"] == "application/json"
+
+    csv_resp = client.get("/api/report/test_api_bpsk.iq/csv?sample_rate=1000000.0&center_freq=433.92e6")
+    assert csv_resp.status_code == 200
+    assert "text/csv" in csv_resp.headers["content-type"]

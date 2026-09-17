@@ -20,6 +20,7 @@ from app.core.parsers.wav_parser import WAVParser
 from app.core.dsp.iq_analyzer import analyze_iq_signal
 from app.core.dsp.wav_analyzer import analyze_wav_signal
 from app.reports.forensic_pdf import generate_forensic_pdf
+from app.reports.forensic_txt import generate_forensic_txt
 from app.reports.json_export import export_analysis_json
 
 app = FastAPI(
@@ -277,6 +278,28 @@ def get_pdf_report(
         str(pdf_out),
         media_type="application/pdf",
         filename=f"{Path(filename).stem}_Forensic_Report.pdf",
+    )
+
+
+@app.get("/api/report/{filename}/txt")
+def get_txt_report(
+    filename: str,
+    sample_rate: Optional[float] = None,
+    center_freq: Optional[float] = None,
+    iq_format: Optional[str] = "auto",
+):
+    """
+    Generates and returns Section 65B court-admissible human-readable plain text docket.
+    """
+    result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
+    file_path = UPLOAD_DIR / filename
+    txt_out = OUTPUT_DIR / f"{Path(filename).stem}_Docket.txt"
+    generate_forensic_txt(result, str(file_path), str(txt_out))
+
+    return FileResponse(
+        str(txt_out),
+        media_type="text/plain; charset=utf-8",
+        filename=f"{Path(filename).stem}_Docket.txt",
     )
 
 

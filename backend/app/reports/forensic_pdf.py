@@ -28,6 +28,8 @@ from reportlab.platypus import (
     TableStyle,
     Image as RLImage,
     HRFlowable,
+    Preformatted,
+    PageBreak,
 )
 
 
@@ -127,32 +129,29 @@ def generate_forensic_pdf(
         story.append(Spacer(1, 0.1 * inch))
         story.append(tamper_alert)
 
-    story.append(Spacer(1, 0.2 * inch))
+    story.append(Spacer(1, 0.15 * inch))
 
     # 3. Extracted Physical Parameters Table
     summary = analysis_result.get("summary", {})
     bw = analysis_result.get("bandwidth", {})
     power = analysis_result.get("power", {})
+    cums = analysis_result.get("cumulants", {})
+    demod = analysis_result.get("demodulation", {})
+    fec = analysis_result.get("fec_identification", {})
+    payload = analysis_result.get("payload", {})
+    evm = analysis_result.get("evm", {})
 
-    story.append(Paragraph("<b>1. PHYSICAL & RADIO FREQUENCY PARAMETERS EXTRACTED</b>", styles["Heading3"]))
+    story.append(Paragraph("<b>1. PHYSICAL & RADIO FREQUENCY PARAMETERS</b>", styles["Heading3"]))
 
     param_data = [
         ["Parameter", "Extracted Value", "Parameter", "Extracted Value"],
         ["Center Frequency", f"{summary.get('center_freq_hz', 0) / 1e6:.4f} MHz", "Sample Rate", f"{summary.get('sample_rate_hz', 0) / 1e6:.3f} MS/s"],
-        ["Occupied Bandwidth (99%)", f"{bw.get('obw_99_hz', 0) / 1e3:.2f} kHz", "3 dB Bandwidth", f"{bw.get('bw_3db_hz', 0) / 1e3:.2f} kHz"],
+        ["Occupied Bandwidth (99%)", f"{bw.get('obw_99_hz', summary.get('occupied_bandwidth_hz', 0)) / 1e3:.2f} kHz", "3-dB Bandwidth", f"{bw.get('bw_3db_hz', 0) / 1e3:.2f} kHz"],
         ["Estimated SNR", f"{summary.get('estimated_snr_db', 0):.2f} dB", "Thermal Noise Floor", f"{summary.get('noise_floor_dbm_hz', 0):.2f} dBm/Hz"],
         ["Carrier Freq Offset (CFO)", f"{summary.get('cfo_hz', 0):+.2f} Hz", "RMS Signal Power", f"{power.get('power_dbm', 0):.2f} dBm"],
-        ["Transmission Duration", f"{summary.get('duration_s', 0):.3f} seconds", "Modulation Hypothesis", f"{summary.get('modulation_candidate', 'UNKNOWN')} ({summary.get('confidence', 0)*100:.1f}%)"],
+        ["Transmission Duration", f"{summary.get('duration_s', 0):.4f} seconds", "Total Analyzed Samples", f"{summary.get('total_samples', 0):,}"],
+        ["Modulation Candidate", f"{summary.get('modulation_candidate', 'UNKNOWN')}", "Classification Conf.", f"{summary.get('confidence', 0)*100:.1f}%"],
     ]
-
-    # Add FEC / Channel coding parameters if available
-    if "coding_standard" in summary and summary["coding_standard"] != "None":
-        conf_pct = f"{summary.get('coding_confidence', 0)*100:.1f}%"
-        param_data.append(["Channel Coding (FEC)", summary["coding_standard"][:28], "FEC Confidence", conf_pct])
-
-    # Add audio-specific items if present
-    if "detected_dtmf" in summary and summary["detected_dtmf"] != "None":
-        param_data.append(["Dialed DTMF Digits", summary["detected_dtmf"], "CTCSS Tone", summary.get("detected_ctcss_tone", "None")])
 
     param_table = Table(param_data, colWidths=[4.2 * cm, 4.3 * cm, 4.2 * cm, 4.3 * cm])
     param_table.setStyle(TableStyle([
@@ -162,39 +161,143 @@ def generate_forensic_pdf(
         ("FONTSIZE", (0, 0), (-1, -1), 8),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafd")]),
         ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#ccd5e0")),
-        ("PADDING", (0, 0), (-1, -1), 4),
+        ("PADDING", (0, 0), (-1, -1), 3),
     ]))
     story.append(param_table)
-    story.append(Spacer(1, 0.2 * inch))
+    story.append(Spacer(1, 0.12 * inch))
 
-    # 4. Embedded In-Memory Spectral Plot
-    story.append(Paragraph("<b>2. POWER SPECTRAL DENSITY & CARRIER SIGNATURE</b>", styles["Heading3"]))
+    # 4. Signal Quality, Modulation Invariants & EVM Table
+    story.append(Paragraph("<b>2. SIGNAL QUALITY, MODULATION INVARIANTS & EVM</b>", styles["Heading3"]))
+    evm_str = f"{evm.get('evm_pct'):.2f}% ({evm.get('evm_db'):.1f} dB)" if evm.get("evm_pct") is not None else "N/A"
+    quality_data = [
+        ["Quality Metric", "Value", "Quality Metric", "Value"],
+        ["Fourth-Order Cumulant κ42", f"{cums.get('kappa42', 'N/A')}", "Circularity |C20|/C21", f"{cums.get('circularity', 'N/A')}"],
+        ["PAPR (Linear / dB)", f"{cums.get('papr_linear', 'N/A')} ({cums.get('papr_db', 'N/A')} dB)", "Envelope Kurtosis", f"{cums.get('kurtosis_amp', 'N/A')}"],
+        ["Error Vector Mag (EVM)", evm_str, "Demodulation Slicer", f"{demod.get('method', 'N/A')}"],
+        ["Estimated Symbol Rate", f"{demod.get('estimated_baud_hz', 0)/1e3:.2f} kBd", "Total Bits Sliced", f"{demod.get('bit_count', 0):,} bits"],
+        ["Channel Coding (FEC)", f"{summary.get('coding_standard', fec.get('standard_name', 'UNCODED'))[:26]}", "Syndrome Error Rate", f"{fec.get('syndrome_error_rate', 'N/A')}"],
+    ]
+    if summary.get("detected_dtmf") and summary.get("detected_dtmf") != "None":
+        quality_data.append(["Dialed DTMF Digits", summary["detected_dtmf"], "CTCSS Tone", summary.get("detected_ctcss_tone", "None")])
+
+    quality_table = Table(quality_data, colWidths=[4.2 * cm, 4.3 * cm, 4.2 * cm, 4.3 * cm])
+    quality_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f2a4a")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafd")]),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#ccd5e0")),
+        ("PADDING", (0, 0), (-1, -1), 3),
+    ]))
+    story.append(quality_table)
+    story.append(Spacer(1, 0.12 * inch))
+
+    # 5. Embedded Dual Visualizations (Welch PSD + Constellation side-by-side)
+    story.append(Paragraph("<b>3. DUAL-DOMAIN SIGNAL VISUALIZATIONS</b>", styles["Heading3"]))
 
     spectrum = analysis_result.get("spectrum", {})
+    constellation = analysis_result.get("constellation", {})
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.2, 2.3), dpi=150)
+    fig.set_facecolor("#ffffff")
+
+    # Left: PSD
     if "frequencies_hz" in spectrum and "psd_db" in spectrum:
-        freqs_mhz = np.array(spectrum["frequencies_hz"]) / 1e6
+        freqs_khz = np.array(spectrum["frequencies_hz"]) / 1e3
         psd_db = np.array(spectrum["psd_db"])
+        ax1.plot(freqs_khz, psd_db, color="#00aa44", lw=0.9)
+        ax1.set_facecolor("#111822")
+        ax1.set_title("Welch PSD Spectrum", fontsize=8, fontweight="bold")
+        ax1.set_xlabel("Frequency Offset (kHz)", fontsize=7)
+        ax1.set_ylabel("Power (dBm/Hz)", fontsize=7)
+        ax1.tick_params(labelsize=6)
+        ax1.grid(True, color="#334455", linestyle=":", alpha=0.6)
 
-        fig, ax = plt.subplots(figsize=(7.5, 2.2), dpi=150)
-        ax.plot(freqs_mhz, psd_db, color="#00aa44", lw=0.9)
-        ax.set_facecolor("#111822")
-        fig.set_facecolor("#fcfcfc")
-        ax.set_xlabel("Frequency Offset (MHz)", fontsize=8)
-        ax.set_ylabel("Power Density (dB)", fontsize=8)
-        ax.tick_params(labelsize=7)
-        ax.grid(True, color="#334455", linestyle=":", alpha=0.6)
-        plt.tight_layout()
+    # Right: Constellation or Time Domain
+    if constellation and constellation.get("i"):
+        ax2.scatter(constellation["i"], constellation["q"], s=2, color="#0088cc", alpha=0.5)
+        ax2.set_facecolor("#111822")
+        ax2.set_title("De-Rotated Constellation", fontsize=8, fontweight="bold")
+        ax2.set_xlabel("In-Phase (I)", fontsize=7)
+        ax2.set_ylabel("Quadrature (Q)", fontsize=7)
+        ax2.tick_params(labelsize=6)
+        ax2.grid(True, color="#334455", linestyle=":", alpha=0.6)
+    else:
+        td = analysis_result.get("time_domain", {})
+        if td and td.get("time_us"):
+            ax2.plot(td["time_us"], td.get("i", []), color="#0088cc", lw=0.8, label="I(t)")
+            ax2.plot(td["time_us"], td.get("q", []), color="#cc8800", lw=0.8, label="Q(t)")
+            ax2.set_facecolor("#111822")
+            ax2.set_title("Time-Domain Waveform", fontsize=8, fontweight="bold")
+            ax2.set_xlabel("Time (µs)", fontsize=7)
+            ax2.set_ylabel("Amplitude", fontsize=7)
+            ax2.tick_params(labelsize=6)
+            ax2.legend(fontsize=6, loc="upper right")
 
-        img_buf = io.BytesIO()
-        plt.savefig(img_buf, format="png", bbox_inches="tight")
-        plt.close(fig)
-        img_buf.seek(0)
+    plt.tight_layout()
+    img_buf = io.BytesIO()
+    plt.savefig(img_buf, format="png", bbox_inches="tight")
+    plt.close(fig)
+    img_buf.seek(0)
 
-        story.append(RLImage(img_buf, width=17 * cm, height=4.8 * cm))
-        story.append(Spacer(1, 0.2 * inch))
+    story.append(RLImage(img_buf, width=17 * cm, height=5.2 * cm))
+    story.append(Spacer(1, 0.15 * inch))
 
-    # 5. Section 65B Statutory Declaration
-    story.append(Paragraph("<b>3. SECTION 65B(4) CERTIFICATION RECORD</b>", styles["Heading3"]))
+    # Page break for Payload, Hexdump & Legal Attestation
+    story.append(PageBreak())
+
+    # 6. Demodulated Bitstream & Telemetry Payload
+    story.append(Paragraph("<b>4. DEMODULATED BITSTREAM & TELEMETRY PAYLOAD</b>", styles["Heading3"]))
+
+    det_msg = payload.get("detected_message") or summary.get("detected_message") or "No ASCII message extracted"
+    entropy_val = payload.get("shannon_entropy", 0.0)
+    entropy_desc = payload.get("entropy_assessment", "N/A")
+    sync_words = payload.get("sync_words", [])
+
+    payload_summary_html = (
+        f"<b>Extracted Plaintext / Telemetry:</b> <font color='#006622'><b>{det_msg}</b></font><br/>"
+        f"<b>Shannon Information Entropy:</b> {entropy_val:.2f} bits/byte ({entropy_desc})<br/>"
+        f"<b>Demodulated Bit Slices:</b> {demod.get('bit_count', 0):,} bits at ~{demod.get('estimated_baud_hz', 0)/1e3:.1f} kBd<br/>"
+    )
+    story.append(Paragraph(payload_summary_html, styles["Normal"]))
+    story.append(Spacer(1, 0.08 * inch))
+
+    if sync_words:
+        sync_data = [["Marker Name", "Protocol / Standard", "Type", "Bit Offset"]]
+        for sw in sync_words[:4]:
+            sync_data.append([sw.get("name", ""), sw.get("standard", ""), sw.get("type", ""), str(sw.get("bit_offset", ""))])
+        sync_table = Table(sync_data, colWidths=[5.5 * cm, 5.5 * cm, 3.5 * cm, 2.5 * cm])
+        sync_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f2a4a")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#ccd5e0")),
+            ("PADDING", (0, 0), (-1, -1), 2.5),
+        ]))
+        story.append(sync_table)
+        story.append(Spacer(1, 0.08 * inch))
+
+    # Wireshark-Style Hexdump Box
+    hexdump = payload.get("hexdump")
+    if hexdump and hexdump != "No bits available":
+        story.append(Paragraph("<b>Wireshark-Style Hexadecimal & ASCII Payload Dump:</b>", styles["Normal"]))
+        story.append(Spacer(1, 0.04 * inch))
+        hex_style = ParagraphStyle(
+            "HexPre",
+            fontName="Courier",
+            fontSize=6.5,
+            leading=8.5,
+            textColor=colors.HexColor("#112233"),
+        )
+        # Limit to first 12 lines for layout balance
+        hex_lines = hexdump.strip().split("\n")[:12]
+        story.append(Preformatted("\n".join(hex_lines), hex_style))
+        story.append(Spacer(1, 0.15 * inch))
+
+    # 7. Section 65B Statutory Declaration
+    story.append(Paragraph("<b>5. SECTION 65B(4) CERTIFICATION RECORD</b>", styles["Heading3"]))
     legal_text = (
         "This document constitutes the supporting technical record prepared for certification under "
         "Section 65B(4) of the Indian Evidence Act, 1872 (now Bharatiya Sakshya Adhiniyam, 2023). "
@@ -207,7 +310,7 @@ def generate_forensic_pdf(
     )
     legal_p = Paragraph(f"<font size=7 color='#333333'>{legal_text}</font>", styles["Normal"])
     story.append(legal_p)
-    story.append(Spacer(1, 0.25 * inch))
+    story.append(Spacer(1, 0.2 * inch))
 
     # Signature Block
     sig_data = [

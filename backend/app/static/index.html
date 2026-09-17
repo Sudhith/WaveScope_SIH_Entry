@@ -38,6 +38,7 @@
         .btn-primary:hover { opacity: 0.9; }
         .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
         .btn-success { background: linear-gradient(135deg, #00b050, #00ff88); color: #000; text-decoration: none; display: block; text-align: center; }
+        .btn-txt { background: linear-gradient(135deg, #e67e22, #f39c12); color: #000; text-decoration: none; display: block; text-align: center; font-weight: 700; }
         .btn-json { background: linear-gradient(135deg, #6600cc, #aa00ff); color: #fff; text-decoration: none; display: block; text-align: center; }
         .btn-csv { background: linear-gradient(135deg, #007799, #00b3cc); color: #fff; text-decoration: none; display: block; text-align: center; }
         .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 18px; }
@@ -121,7 +122,8 @@
             <div class="card hidden" id="report-card">
                 <div class="card-title">Export &amp; Forensic Certificate</div>
                 <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px;">Section 65B Indian Evidence Act - SHA-256 integrity sealed.</div>
-                <a href="#" class="btn btn-success" id="pdf-download-btn" target="_blank">&#128196; SECTION 65B PDF</a>
+                <a href="#" class="btn btn-success" id="pdf-download-btn" target="_blank">&#128196; SECTION 65B PDF REPORT</a>
+                <a href="#" class="btn btn-txt" id="txt-download-btn" target="_blank">&#128221; FORENSIC TEXT DOCKET (.TXT)</a>
                 <a href="#" class="btn btn-json" id="json-download-btn" target="_blank">&#11015; DOWNLOAD JSON REPORT</a>
                 <a href="#" class="btn btn-csv" id="csv-download-btn" target="_blank">&#128202; DOWNLOAD CSV PARAMETERS</a>
             </div>
@@ -535,6 +537,7 @@
             if (iqFormatChoice) dlParams.append('iq_format', iqFormatChoice);
             const dlQs = '?' + dlParams.toString();
             document.getElementById('pdf-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/pdf' + dlQs;
+            document.getElementById('txt-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/txt' + dlQs;
             document.getElementById('json-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/json' + dlQs;
             document.getElementById('csv-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/csv' + dlQs;
         }

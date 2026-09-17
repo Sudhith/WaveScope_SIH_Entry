@@ -59,6 +59,20 @@
         .bitstream-box { font-family: monospace; font-size: 11px; background: #0c1420; border: 1px solid var(--border-color); border-radius: 4px; padding: 10px; word-break: break-all; line-height: 1.6; color: var(--accent-green); max-height: 110px; overflow-y: auto; white-space: pre-wrap; }
         .tag { display: inline-block; padding: 2px 7px; border-radius: 3px; font-size: 10px; font-weight: 700; }
         .tag-ok { background: rgba(0,255,136,0.15); color: var(--accent-green); border: 1px solid var(--accent-green); }
+        .guide-toggle { display: flex; justify-content: space-between; align-items: center; cursor: pointer; user-select: none; }
+        .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
+        .guide-section { background: #0c1420; border: 1px solid var(--border-color); border-radius: 6px; padding: 14px; }
+        .guide-section h4 { margin: 0 0 10px 0; font-size: 13px; color: var(--accent-cyan); display: flex; align-items: center; gap: 6px; }
+        .guide-item { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+        .guide-item:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+        .guide-term { font-weight: 700; color: #fff; font-size: 12px; margin-bottom: 2px; }
+        .guide-desc { font-size: 11px; color: var(--text-muted); line-height: 1.5; margin-bottom: 4px; }
+        .level-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+        .lvl-pill { font-size: 9.5px; padding: 2px 6px; border-radius: 3px; font-weight: 600; font-family: monospace; }
+        .lvl-good { background: rgba(0,255,136,0.12); color: #00ff88; border: 1px solid rgba(0,255,136,0.3); }
+        .lvl-fair { background: rgba(255,170,0,0.12); color: #ffaa00; border: 1px solid rgba(255,170,0,0.3); }
+        .lvl-poor { background: rgba(255,51,85,0.12); color: #ff3355; border: 1px solid rgba(255,51,85,0.3); }
+        .lvl-info { background: rgba(0,210,255,0.12); color: #00d2ff; border: 1px solid rgba(0,210,255,0.3); }
     </style>
 </head>
 <body>
@@ -151,7 +165,7 @@
                 <div class="kpi-box">
                     <div class="kpi-title">Carrier Offset (CFO)</div>
                     <div class="kpi-val" id="kpi-cfo">--</div>
-                    <div class="kpi-sub">M-th Power Method</div>
+                    <div class="kpi-sub" id="kpi-cfo-sub">M-th Power Method</div>
                 </div>
                 <div class="kpi-box">
                     <div class="kpi-title">EVM (Actual)</div>
@@ -196,6 +210,146 @@
                     Ingest a .IQ or .WAV file to begin automated analysis.
                 </div>
             </div>
+
+            <!-- Signal Intelligence Field Guide & Parameter Decoder -->
+            <div class="card" style="margin-top: 18px;" id="field-guide-card">
+                <div class="guide-toggle" onclick="toggleFieldGuide()">
+                    <div class="card-title" style="margin-bottom: 0; display: flex; align-items: center; gap: 8px;">
+                        <span>📖</span>
+                        <span>SIGNAL INTELLIGENCE FIELD GUIDE: PARAMETER DECODER &amp; LEVELS</span>
+                    </div>
+                    <span id="guide-toggle-badge" class="tag tag-ok" style="cursor: pointer;">CLICK TO EXPAND GUIDE ▼</span>
+                </div>
+                <div id="field-guide-content" class="hidden">
+                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 10px; margin-bottom: 12px; line-height: 1.6; border-left: 3px solid var(--accent-cyan); padding-left: 10px;">
+                        This reference decoder explains what every parameter extracted by WaveScope means, what the numerical levels indicate, and how forensic examiners &amp; SIGINT operators should interpret the results.
+                    </div>
+                    <div class="guide-grid">
+                        <!-- Column 1: RF & Channel Health -->
+                        <div class="guide-section">
+                            <h4>📡 1. RF Physical &amp; Channel Health</h4>
+                            
+                            <div class="guide-item">
+                                <div class="guide-term">Estimated SNR (Signal-to-Noise Ratio)</div>
+                                <div class="guide-desc">Power ratio between signal of interest and channel noise floor via Welch minimum statistics.</div>
+                                <div class="level-row">
+                                    <span class="lvl-pill lvl-good">&gt; 15 dB: Pristine (Clean, 0 errors)</span>
+                                    <span class="lvl-pill lvl-fair">5 to 15 dB: Operational</span>
+                                    <span class="lvl-pill lvl-poor">0 to 5 dB: Marginal / Weak</span>
+                                    <span class="lvl-pill lvl-poor">&lt; 0 dB: Sub-Noise (Buried)</span>
+                                </div>
+                            </div>
+
+                            <div class="guide-item">
+                                <div class="guide-term">Occupied Bandwidth (OBW 99% ITU-R SM.328)</div>
+                                <div class="guide-desc">The spectral width containing 99.0% of total integrated power. Identifies regulatory channel allocation.</div>
+                                <div class="level-row">
+                                    <span class="lvl-pill lvl-info">&lt; 25 kHz: Narrowband Voice / NBFM</span>
+                                    <span class="lvl-pill lvl-info">25-250 kHz: Telemetry / SATCOM / DMR</span>
+                                    <span class="lvl-pill lvl-info">&gt; 1 MHz: Broadband / Wi-Fi / LTE</span>
+                                </div>
+                            </div>
+
+                            <div class="guide-item">
+                                <div class="guide-term">Half-Power Bandwidth (3-dB Cutoff)</div>
+                                <div class="guide-desc">Frequency span where power drops to 50% (-3 dB) of peak. Directly reflects symbol rate and pulse-shaping filter.</div>
+                            </div>
+
+                            <div class="guide-item">
+                                <div class="guide-term">Receiver Noise Floor (dBm/Hz)</div>
+                                <div class="guide-desc">Background thermal noise density. Baseline sensitivity of recording SDR. Typical range: -60 to -115 dBm/Hz.</div>
+                            </div>
+                        </div>
+
+                        <!-- Column 2: Modulation & Hardware Fidelity -->
+                        <div class="guide-section">
+                            <h4>⚡ 2. Modulation &amp; Hardware Fidelity</h4>
+
+                            <div class="guide-item">
+                                <div class="guide-term">Carrier Frequency Offset (CFO)</div>
+                                <div class="guide-desc">Frequency mismatch between transmitter local oscillator and receiver tuner via M-th power squaring.</div>
+                                <div class="level-row">
+                                    <span class="lvl-pill lvl-good">&lt; 500 Hz: High Stability (OCXO/GPS)</span>
+                                    <span class="lvl-pill lvl-fair">500 Hz - 5 kHz: Crystal Drift</span>
+                                    <span class="lvl-pill lvl-poor">&gt; 5 kHz: Doppler Shift / Off-Tuned</span>
+                                </div>
+                            </div>
+
+                            <div class="guide-item">
+                                <div class="guide-term">Error Vector Magnitude (EVM)</div>
+                                <div class="guide-desc">Physical distance between received IQ constellation symbols and ideal constellation grid points. Measures transmitter/channel distortion.</div>
+                                <div class="level-row">
+                                    <span class="lvl-pill lvl-good">&lt; 10%: Broadcast Grade</span>
+                                    <span class="lvl-pill lvl-fair">10% - 25%: Normal Wireless</span>
+                                    <span class="lvl-pill lvl-poor">&gt; 25%: Severe Distortion</span>
+                                </div>
+                            </div>
+
+                            <div class="guide-item">
+                                <div class="guide-term">Peak-to-Average Power Ratio (PAPR)</div>
+                                <div class="guide-desc">Ratio of maximum instantaneous envelope peak power to average power. Distinguishes single- vs multi-carrier signals.</div>
+                                <div class="level-row">
+                                    <span class="lvl-pill lvl-info">0 to 3 dB: Constant Envelope (FM/PSK)</span>
+                                    <span class="lvl-pill lvl-info">3 to 7 dB: Single-Carrier QAM</span>
+                                    <span class="lvl-pill lvl-info">&gt; 10 dB: Multi-Carrier (OFDM/FDM)</span>
+                                </div>
+                            </div>
+
+                            <div class="guide-item">
+                                <div class="guide-term">Fourth-Order Cumulant (&kappa;42) &amp; Circularity</div>
+                                <div class="guide-desc">Non-linear statistical shape of the complex constellation, invariant to phase rotation. Used for blind modulation classification.</div>
+                                <div class="level-row">
+                                    <span class="lvl-pill lvl-info">&kappa;42 &approx; -2.0: BPSK (1D phase)</span>
+                                    <span class="lvl-pill lvl-info">&kappa;42 &approx; -1.0: QPSK (2D constant)</span>
+                                    <span class="lvl-pill lvl-info">&kappa;42 &approx; -0.68: 16-QAM</span>
+                                    <span class="lvl-pill lvl-info">&kappa;42 &approx; 0.0: Gaussian Noise</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Column 3: Demodulation, FEC & Payload -->
+                        <div class="guide-section">
+                            <h4>🔓 3. Demodulation, FEC &amp; Payload</h4>
+
+                            <div class="guide-item">
+                                <div class="guide-term">Channel Coding (FEC Identification)</div>
+                                <div class="guide-desc">Blind identification of forward error correction generator polynomials via GF(2) null-space syndrome analysis.</div>
+                                <div class="level-row">
+                                    <span class="lvl-pill lvl-good">NASA Deep Space (K=7, R=1/2)</span>
+                                    <span class="lvl-pill lvl-good">GSM Cellular (K=5, R=1/2)</span>
+                                    <span class="lvl-pill lvl-info">Uncoded / Analog Voice</span>
+                                </div>
+                            </div>
+
+                            <div class="guide-item">
+                                <div class="guide-term">Shannon Bit Entropy (bits/byte)</div>
+                                <div class="guide-desc">Information density and randomness in the demodulated byte stream (theoretical max: 8.0 bits/byte).</div>
+                                <div class="level-row">
+                                    <span class="lvl-pill lvl-info">0 to 2.0: Idle Beacons / Preamble</span>
+                                    <span class="lvl-pill lvl-info">2.0 to 5.0: ASCII Plaintext</span>
+                                    <span class="lvl-pill lvl-good">5.0 to 7.2: Structured Framing</span>
+                                    <span class="lvl-pill lvl-poor">7.5 to 8.0: Encrypted / Ciphertext</span>
+                                </div>
+                            </div>
+
+                            <div class="guide-item">
+                                <div class="guide-term">Frame Markers &amp; Sync Words</div>
+                                <div class="guide-desc">Standard binary preamble sequences signaling the start of radio packet data.</div>
+                                <div class="level-row">
+                                    <span class="lvl-pill lvl-good">0x7E: HDLC / AX.25 Packet Radio</span>
+                                    <span class="lvl-pill lvl-good">0x1ACFFC1D: CCSDS Spacecraft</span>
+                                    <span class="lvl-pill lvl-info">Barker Codes: DSSS / 802.11b</span>
+                                </div>
+                            </div>
+
+                            <div class="guide-item">
+                                <div class="guide-term">DTMF &amp; CTCSS Squelch Tones</div>
+                                <div class="guide-desc">Sub-audible tone squelch (CTCSS: 67-254.1 Hz) and dialed keypad touch tones (DTMF: ITU-T Q.23 Goertzel filter bank).</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -227,6 +381,24 @@
         function hideError() {
             errorBanner.innerText = '';
             errorBanner.classList.add('hidden');
+        }
+
+        function toggleFieldGuide() {
+            const content = document.getElementById('field-guide-content');
+            const badge = document.getElementById('guide-toggle-badge');
+            if (content.classList.contains('hidden')) {
+                content.classList.remove('hidden');
+                badge.innerText = 'COLLAPSE GUIDE ▲';
+                badge.style.background = 'rgba(0,210,255,0.15)';
+                badge.style.color = 'var(--accent-cyan)';
+                badge.style.borderColor = 'var(--accent-cyan)';
+            } else {
+                content.classList.add('hidden');
+                badge.innerText = 'CLICK TO EXPAND GUIDE ▼';
+                badge.style.background = '';
+                badge.style.color = '';
+                badge.style.borderColor = '';
+            }
         }
 
         function handleSelectedFile(file) {
@@ -359,19 +531,34 @@
             document.getElementById('kpi-conf').innerText = 'Confidence: ' + ((sum.confidence||0)*100).toFixed(1) + '%';
             const obwHz = bw.obw_99_hz || sum.occupied_bandwidth_hz || 0;
             document.getElementById('kpi-obw').innerText = obwHz>=1e6 ? (obwHz/1e6).toFixed(3)+' MHz' : (obwHz/1000).toFixed(2)+' kHz';
+            const snrVal = sum.estimated_snr_db;
+            let snrTag = 'Floor: ' + fmt(sum.noise_floor_dbm_hz, 1) + ' dBm/Hz';
+            if (snrVal !== undefined && snrVal !== null) {
+                if (snrVal >= 15) snrTag = '🟢 Pristine (>15 dB) | ' + snrTag;
+                else if (snrVal >= 5) snrTag = '🟡 Operational (5-15 dB) | ' + snrTag;
+                else if (snrVal >= 0) snrTag = '🟠 Marginal (0-5 dB) | ' + snrTag;
+                else snrTag = '🔴 Sub-Noise (<0 dB) | ' + snrTag;
+            }
             document.getElementById('kpi-snr').innerText = fmt(sum.estimated_snr_db,1)+' dB';
-            document.getElementById('kpi-noise').innerText = 'Floor: '+fmt(sum.noise_floor_dbm_hz,1)+' dBm/Hz';
+            document.getElementById('kpi-noise').innerText = snrTag;
+
             const cfo = sum.cfo_hz || 0;
+            const absCfo = Math.abs(cfo);
+            let cfoTag = absCfo < 500 ? '🟢 Stable (<500 Hz)' : absCfo < 5000 ? '🟡 Normal Drift' : '🟠 High Doppler / Offset';
             document.getElementById('kpi-cfo').innerText = (cfo>0?'+':'')+fmt(cfo,1)+' Hz';
+            const cfoSub = document.getElementById('kpi-cfo-sub');
+            if (cfoSub) cfoSub.innerText = cfoTag;
 
             // EVM
             if (evm.evm_pct !== null && evm.evm_pct !== undefined) {
+                const evmVal = evm.evm_pct;
+                let evmTag = evmVal < 10 ? '🟢 Clean (<10%)' : evmVal < 25 ? '🟡 Acceptable (10-25%)' : '🔴 Severe (>25%)';
                 document.getElementById('kpi-evm').innerText = fmt(evm.evm_pct,1)+'%';
-                document.getElementById('kpi-evm').style.color = evm.evm_pct < 10 ? 'var(--accent-green)' : evm.evm_pct < 25 ? 'var(--accent-amber)' : 'var(--accent-red)';
-                document.getElementById('kpi-evm-sub').innerText = fmt(evm.evm_db,1)+' dB (constellation)';
+                document.getElementById('kpi-evm').style.color = evmVal < 10 ? 'var(--accent-green)' : evmVal < 25 ? 'var(--accent-amber)' : 'var(--accent-red)';
+                document.getElementById('kpi-evm-sub').innerText = evmTag + ' | ' + fmt(evm.evm_db,1)+' dB';
             } else {
                 document.getElementById('kpi-evm').innerText = isAudio ? 'N/A' : '-';
-                document.getElementById('kpi-evm-sub').innerText = isAudio ? 'Audio file' : 'BPSK/QPSK only';
+                document.getElementById('kpi-evm-sub').innerText = isAudio ? 'Audio file' : 'Multi-carrier / Uncoded';
             }
 
             const stdName = sum.coding_standard || fec.standard_name || (isAudio ? 'ANALOG' : 'UNCODED');

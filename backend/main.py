@@ -22,6 +22,7 @@ from app.core.dsp.wav_analyzer import analyze_wav_signal
 from app.reports.forensic_pdf import generate_forensic_pdf
 from app.reports.forensic_txt import generate_forensic_txt
 from app.reports.json_export import export_analysis_json
+from app.reports.csv_export import export_parameters_csv
 
 app = FastAPI(
     title="WaveScope — Automated IQ & WAV Signal Analyzer",
@@ -62,6 +63,20 @@ def health_check():
     return {"status": "ONLINE", "system": "WaveScope v2.0", "mode": "AIR_GAPPED_READY"}
 
 
+def safe_upload_name(filename: str) -> str:
+    """
+    Sanitizes a client-supplied filename for safe storage under UPLOAD_DIR.
+
+    Strips any directory component (prevents '../' path traversal), replaces
+    path-hostile characters, and enforces a non-empty basename. Call this
+    BEFORE any filesystem write or read that uses client input.
+    """
+    name = os.path.basename(filename.replace("\\", "/"))
+    name = name.replace("..", "_")
+    name = "".join(c if (c.isalnum() or c in " ._-") else "_" for c in name).strip(". ")
+    return name or "unnamed_capture.iq"
+
+
 def resolve_and_analyze(
     filename: str,
     sample_rate: Optional[float] = None,
@@ -76,7 +91,9 @@ def resolve_and_analyze(
     - Auto-detection of IQ format (cf32, ci16, cu8, ci8, etc.)
     - Graceful exception handling with actionable HTTP errors
     """
-    file_path = UPLOAD_DIR / filename
+    file_path = (UPLOAD_DIR / safe_upload_name(filename)).resolve()
+    if UPLOAD_DIR.resolve() not in file_path.parents:
+        raise HTTPException(status_code=400, detail="Invalid file path.")
     if not file_path.exists():
         raise HTTPException(status_code=404, detail=f"File '{filename}' not found in upload repository.")
 
@@ -149,6 +166,7 @@ def resolve_and_analyze(
                 iq_samples=iq_samples,
                 sample_rate=effective_sr,
                 center_freq_hz=effective_fc,
+                total_captured_samples=meta.get("total_samples"),
             )
             result["file_metadata"] = meta
         except Exception as e:
@@ -177,7 +195,8 @@ async def upload_file(
             detail=f"Unsupported file format '{ext}'. Allowed formats: SDR I/Q captures (.iq, .raw, .bin, .cf32, .ci16, .cu8, .sigmf-data, .blue) and audio files (.wav)."
         )
 
-    file_path = UPLOAD_DIR / file.filename
+    safe_name = safe_upload_name(file.filename)
+    file_path = UPLOAD_DIR / safe_name
     sha = hashlib.sha256()
     total_bytes = 0
     chunk_size = 4 * 1024 * 1024  # 4MB streaming buffer
@@ -234,7 +253,7 @@ async def upload_file(
         detected_fc = 0.0
 
     return {
-        "filename": file.filename,
+        "filename": safe_name,
         "saved_path": str(file_path),
         "sha256": sha.hexdigest(),
         "file_size_bytes": total_bytes,
@@ -270,14 +289,14 @@ def get_pdf_report(
     Generates and returns Section 65B court-admissible PDF report.
     """
     result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
-    file_path = UPLOAD_DIR / filename
-    pdf_out = OUTPUT_DIR / f"{Path(filename).stem}_Report.pdf"
+    file_path = UPLOAD_DIR / result["filename"]
+    pdf_out = OUTPUT_DIR / f"{Path(result['filename']).stem}_Report.pdf"
     generate_forensic_pdf(result, str(file_path), str(pdf_out))
 
     return FileResponse(
         str(pdf_out),
         media_type="application/pdf",
-        filename=f"{Path(filename).stem}_Forensic_Report.pdf",
+        filename=f"{Path(result['filename']).stem}_Forensic_Report.pdf",
     )
 
 
@@ -292,14 +311,14 @@ def get_txt_report(
     Generates and returns Section 65B court-admissible human-readable plain text docket.
     """
     result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
-    file_path = UPLOAD_DIR / filename
-    txt_out = OUTPUT_DIR / f"{Path(filename).stem}_Docket.txt"
+    file_path = UPLOAD_DIR / result["filename"]
+    txt_out = OUTPUT_DIR / f"{Path(result['filename']).stem}_Docket.txt"
     generate_forensic_txt(result, str(file_path), str(txt_out))
 
     return FileResponse(
         str(txt_out),
         media_type="text/plain; charset=utf-8",
-        filename=f"{Path(filename).stem}_Docket.txt",
+        filename=f"{Path(result['filename']).stem}_Docket.txt",
     )
 
 
@@ -315,13 +334,13 @@ def get_json_report(
     Satisfies the 'CSV/JSON Data Export' requirement from the problem statement.
     """
     result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
-    json_out = OUTPUT_DIR / f"{Path(filename).stem}_Analysis.json"
+    json_out = OUTPUT_DIR / f"{Path(result['filename']).stem}_Analysis.json"
     export_analysis_json(result, str(json_out))
 
     return FileResponse(
         str(json_out),
         media_type="application/json",
-        filename=f"{Path(filename).stem}_WaveScope_Analysis.json",
+        filename=f"{Path(result['filename']).stem}_WaveScope_Analysis.json",
     )
 
 
@@ -336,44 +355,12 @@ def get_csv_report(
     Exports summary signal parameters as a structured CSV file.
     Satisfies the 'CSV/JSON Data Export' requirement from the problem statement.
     """
-    import csv
-
     result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
-    csv_out = OUTPUT_DIR / f"{Path(filename).stem}_Parameters.csv"
-    summary = result.get("summary", {})
-    bw = result.get("bandwidth", {})
-    cums = result.get("cumulants", {})
-    demod = result.get("demodulation", {})
-    fec = result.get("fec_identification", {})
-    evm = result.get("evm", {})
-
-    with open(csv_out, "w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        writer.writerow(["Parameter", "Value", "Unit / Standard", "Notes"])
-        writer.writerow(["Filename", filename, "N/A", "Input signal capture"])
-        writer.writerow(["SHA-256", result.get("file_sha256", ""), "Cryptographic Hash", "Section 65B tamper evidence"])
-        writer.writerow(["Modulation Candidate", summary.get("modulation_candidate", "UNKNOWN"), "Classification", f"Confidence: {summary.get('confidence', 0)*100:.1f}%"])
-        writer.writerow(["Sample Rate", summary.get("sample_rate_hz", sample_rate or 2000000.0), "Hz", "Baseband sampling rate"])
-        writer.writerow(["Duration", summary.get("duration_s", 0), "Seconds", "Total analyzed duration"])
-        writer.writerow(["Occupied Bandwidth (99%)", bw.get("obw_99_hz", summary.get("occupied_bandwidth_hz", 0)), "Hz", "ITU-R SM.328"])
-        writer.writerow(["3-dB Bandwidth", bw.get("bw_3db_hz", 0), "Hz", "Half-power bandwidth"])
-        writer.writerow(["Estimated SNR", summary.get("estimated_snr_db", 0), "dB", "Welch PSD min-stats"])
-        writer.writerow(["Noise Floor", summary.get("noise_floor_dbm_hz", 0), "dBm/Hz", "Minimum statistics"])
-        writer.writerow(["Carrier Frequency Offset (CFO)", summary.get("cfo_hz", 0), "Hz", "M-th power squaring"])
-        writer.writerow(["EVM", evm.get("evm_pct", "N/A"), "%", "Constellation error vector magnitude"])
-        writer.writerow(["Fourth-Order Cumulant κ42", cums.get("kappa42", "N/A"), "Dimensionless", "HOC modulation invariant"])
-        writer.writerow(["Circularity |C20|/C21", cums.get("circularity", "N/A"), "Dimensionless", "Rotation symmetry invariant"])
-        writer.writerow(["Demodulation Slicer", demod.get("method", "N/A"), "Algorithm", f"Bits sliced: {demod.get('bit_count', 0)}"])
-        writer.writerow(["Estimated Baud Rate", demod.get("estimated_baud_hz", 0), "Baud", "Transition autocorrelation"])
-        writer.writerow(["Channel Coding (FEC)", summary.get("coding_standard", fec.get("standard_name", "UNCODED")), "Standard", f"Identified FEC: {summary.get('channel_coding', fec.get('identified_fec', 'NONE'))}"])
-        writer.writerow(["Syndrome Error Rate", fec.get("syndrome_error_rate", "N/A"), "Ratio", "Parity check syndrome test"])
-        if summary.get("detected_dtmf") and summary.get("detected_dtmf") != "None":
-            writer.writerow(["DTMF Dialed Digits", summary.get("detected_dtmf"), "ITU-T Q.23", "Goertzel dual-tone filter"])
-        if summary.get("detected_ctcss_tone") and summary.get("detected_ctcss_tone") != "None":
-            writer.writerow(["CTCSS Squelch Tone", summary.get("detected_ctcss_tone"), "Hz", "Subaudible squelch filter"])
+    csv_out = OUTPUT_DIR / f"{Path(result['filename']).stem}_Parameters.csv"
+    export_parameters_csv(result, result["filename"], str(csv_out))
 
     return FileResponse(
         str(csv_out),
         media_type="text/csv",
-        filename=f"{Path(filename).stem}_WaveScope_Parameters.csv",
+        filename=f"{Path(result['filename']).stem}_WaveScope_Parameters.csv",
     )

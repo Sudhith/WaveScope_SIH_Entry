@@ -17,6 +17,8 @@ matplotlib.use("Agg")  # Headless backend for thread-safe rendering
 import matplotlib.pyplot as plt
 import numpy as np
 
+from .integrity import verify_evidence_integrity
+
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import cm, inch
 from reportlab.lib import colors
@@ -84,16 +86,9 @@ def generate_forensic_pdf(
     story.append(Spacer(1, 0.15 * inch))
 
     # 2. Case & File Integrity Verification
-    ingestion_sha256 = analysis_result.get("file_sha256")
-    current_disk_sha256 = None
-    if os.path.exists(input_file_path):
-        with open(input_file_path, "rb") as f:
-            current_disk_sha256 = hashlib.sha256(f.read()).hexdigest()
-
-    if not ingestion_sha256:
-        ingestion_sha256 = current_disk_sha256
-
-    is_intact = (ingestion_sha256 == current_disk_sha256)
+    ingestion_sha256, current_disk_sha256, is_intact = verify_evidence_integrity(
+        analysis_result, input_file_path
+    )
     integrity_status = "CRYPTOGRAPHICALLY INTACT [MATCH]" if is_intact else "INTEGRITY VIOLATED [TAMPERED]"
     file_size_mb = os.path.getsize(input_file_path) / 1e6 if os.path.exists(input_file_path) else 0.0
 
@@ -134,6 +129,16 @@ def generate_forensic_pdf(
 
     # 3. Extracted Physical Parameters Table
     summary = analysis_result.get("summary", {})
+    analyzed = summary.get("analyzed_samples", summary.get("total_samples", 0))
+    total_captured = summary.get("total_captured_samples", analyzed)
+    coverage_pct = summary.get("analysis_coverage_pct", 100.0)
+    coverage_note = (
+        f"Analysis coverage: {analyzed:,} of {total_captured:,} captured samples "
+        f"({coverage_pct:.1f}%) — DSP analyzed the first {summary.get('duration_s', 0):.3f} s "
+        f"of a {summary.get('captured_duration_s', summary.get('duration_s', 0)):.3f} s capture."
+        if coverage_pct < 100.0
+        else "Analysis coverage: 100.0% of captured samples."
+    )
     bw = analysis_result.get("bandwidth", {})
     power = analysis_result.get("power", {})
     cums = analysis_result.get("cumulants", {})
@@ -153,6 +158,7 @@ def generate_forensic_pdf(
         ["Transmission Duration", f"{summary.get('duration_s', 0):.4f} seconds", "Total Analyzed Samples", f"{summary.get('total_samples', 0):,}"],
         ["Modulation Candidate", f"{summary.get('modulation_candidate', 'UNKNOWN')}", "Classification Conf.", f"{summary.get('confidence', 0)*100:.1f}%"],
     ]
+    param_data.append(["Analysis Coverage", coverage_note, "", ""])
 
     param_table = Table(param_data, colWidths=[4.2 * cm, 4.3 * cm, 4.2 * cm, 4.3 * cm])
     param_table.setStyle(TableStyle([

@@ -10,6 +10,7 @@ from .spectral import compute_power_metrics, compute_welch_psd, compute_spectrog
 from .bandwidth import calculate_occupied_bandwidth, calculate_ndb_bandwidth
 from .instantaneous import extract_instantaneous_parameters, correct_carrier_offset
 from .cumulants import compute_higher_order_cumulants, classify_by_cumulants
+from .evm import measure_evm
 from .burst_detector import detect_bursts_hysteresis
 from .noise import estimate_noise_floor_min_stats, calculate_snr
 from .demodulator import demodulate
@@ -25,12 +26,22 @@ def analyze_iq_signal(
     center_freq_hz: float = 0.0,
     fft_size: int = 1024,
     max_constellation_points: int = 2000,
+    total_captured_samples: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Executes end-to-end automated parameter extraction on complex IQ signal.
+
+    Args:
+        total_captured_samples: original capture length when only a prefix was
+            loaded (streaming ingest cap). Enables honest coverage reporting:
+            summary.analyzed_samples / total_captured_samples /
+            analysis_coverage_pct. A forensic tool must never present a
+            partial analysis as if it covered the whole file.
     """
     n_samples = len(iq_samples)
     duration_s = n_samples / sample_rate
+    total_captured = int(total_captured_samples) if total_captured_samples else n_samples
+    coverage_pct = round(100.0 * n_samples / total_captured, 2) if total_captured else 100.0
 
     # 1. Power Metrics
     power_metrics = compute_power_metrics(iq_samples)
@@ -41,9 +52,14 @@ def analyze_iq_signal(
     )
     psd_linear = 10.0 ** (psd_db / 10.0)
 
-    # 3. Noise Floor & SNR
+    # 3. Noise Floor & SNR  (exact total-power decomposition, see noise.py)
     noise_floor_db = estimate_noise_floor_min_stats(psd_db)
-    snr_metrics = calculate_snr(psd_linear, freqs_shifted, noise_floor_db)
+    snr_metrics = calculate_snr(
+        psd_linear,
+        freqs_shifted,
+        noise_floor_db,
+        total_power_linear=power_metrics["p_mean_linear"],
+    )
 
     # 4. Bandwidth
     obw = calculate_occupied_bandwidth(freqs_shifted, psd_linear, power_fraction=0.99)
@@ -72,7 +88,10 @@ def analyze_iq_signal(
 
     # 6. Higher-Order Cumulants & Deterministic AMC (on de-rotated signal)
     cums = compute_higher_order_cumulants(corrected_iq)
-    pred_mod_hoc, hoc_conf = classify_by_cumulants(cums, snr_db=snr_metrics.get("snr_db"))
+    pred_mod_hoc, hoc_conf = classify_by_cumulants(
+        cums,
+        snr_db=snr_metrics.get("snr_db"),
+    )
 
     # 6b. Real Demodulation -> hard bits + soft LLRs for downstream FEC
     # Noise variance from SNR metrics for accurate LLR scaling.
@@ -136,50 +155,24 @@ def analyze_iq_signal(
         max_time_slices=100,
     )
 
-    # 10. Actual EVM Measurement (Error Vector Magnitude)
-    # EVM% = RMS(error vector) / RMS(ideal symbol) * 100
-    evm_pct = None
-    evm_db = None
-    try:
-        hard_bits = demod_result.get("hard_bits")
-        sps = demod_result.get("estimated_sps") or 1
-        sps_int = max(1, int(round(sps)))
-        offset = sps_int // 2
-        indices = offset + np.arange(len(corrected_iq) // sps_int) * sps_int
-        valid_idx = indices[indices < len(corrected_iq)]
-        sampled_syms = corrected_iq[valid_idx]
-        avg_pwr = float(np.mean(np.abs(sampled_syms) ** 2)) + 1e-12
-        sampled_norm = sampled_syms / np.sqrt(avg_pwr)
-
-        if "BPSK" in pred_mod_hoc.upper() and hard_bits is not None and len(hard_bits) > 0:
-            # BPSK ideal: ±1 on real axis
-            n_sym = min(len(hard_bits), len(sampled_norm))
-            ideal = (2.0 * hard_bits[:n_sym].astype(np.float32) - 1.0) + 0j
-            err = sampled_norm[:n_sym] - ideal
-            evm_pct = float(np.sqrt(np.mean(np.abs(err)**2)) / np.sqrt(np.mean(np.abs(ideal)**2)) * 100.0)
-            evm_db = float(20.0 * np.log10(evm_pct / 100.0 + 1e-12))
-
-        elif "QPSK" in pred_mod_hoc.upper() and hard_bits is not None and len(hard_bits) >= 2:
-            # QPSK ideal: (±1±1j)/√2
-            n_sym = min(len(hard_bits) // 2, len(sampled_norm))
-            i_ideal = (2.0 * hard_bits[:n_sym*2:2].astype(np.float32) - 1.0) / np.sqrt(2)
-            q_ideal = (2.0 * hard_bits[1:n_sym*2:2].astype(np.float32) - 1.0) / np.sqrt(2)
-            ideal = (i_ideal + 1j * q_ideal)
-            err = sampled_norm[:n_sym] - ideal
-            evm_pct = float(np.sqrt(np.mean(np.abs(err)**2)) / np.sqrt(np.mean(np.abs(ideal)**2)) * 100.0)
-            evm_db = float(20.0 * np.log10(evm_pct / 100.0 + 1e-12))
-    except Exception:
-        pass  # EVM is best-effort; never crash pipeline
-
-    # Calculate EVM proxy
-    papr = cums.get("papr_linear", 1.0)
+    # 10. Actual EVM Measurement (Error Vector Magnitude) — see evm.py
+    evm_result = measure_evm(
+        corrected_iq=corrected_iq,
+        pred_mod=pred_mod_hoc,
+        hard_bits=demod_result.get("hard_bits"),
+        estimated_sps=demod_result.get("estimated_sps"),
+    )
 
     return {
         "summary": {
             "total_samples": n_samples,
+            "analyzed_samples": n_samples,
+            "total_captured_samples": total_captured,
+            "analysis_coverage_pct": coverage_pct,
             "sample_rate_hz": sample_rate,
             "center_freq_hz": center_freq_hz,
             "duration_s": round(duration_s, 4),
+            "captured_duration_s": round(total_captured / sample_rate, 4) if sample_rate else 0.0,
             "estimated_snr_db": snr_metrics["snr_db"],
             "noise_floor_dbm_hz": snr_metrics["noise_floor_dbm_hz"],
             "occupied_bandwidth_hz": obw["obw_hz"],
@@ -197,8 +190,8 @@ def analyze_iq_signal(
             "shannon_entropy": payload_result["shannon_entropy"],
             "adc_saturation_detected": is_saturated,
             "saturation_percentage": saturation_pct,
-            "evm_pct": round(evm_pct, 2) if evm_pct is not None else None,
-            "evm_db": round(evm_db, 2) if evm_db is not None else None,
+            "evm_pct": evm_result["evm_pct"],
+            "evm_db": evm_result["evm_db"],
         },
         "power": power_metrics,
         "bandwidth": {
@@ -227,9 +220,5 @@ def analyze_iq_signal(
         },
         "spectrogram": spectrogram_data,
         "time_domain": time_domain,
-        "evm": {
-            "evm_pct": round(evm_pct, 2) if evm_pct is not None else None,
-            "evm_db": round(evm_db, 2) if evm_db is not None else None,
-            "method": "BPSK/QPSK ideal constellation distance" if evm_pct is not None else "not_computed",
-        },
+        "evm": evm_result,
     }

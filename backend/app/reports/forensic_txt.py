@@ -10,6 +10,8 @@ from datetime import datetime
 from typing import Dict, Any
 from pathlib import Path
 
+from .integrity import verify_evidence_integrity
+
 
 def generate_forensic_txt(
     analysis_result: Dict[str, Any],
@@ -32,17 +34,10 @@ def generate_forensic_txt(
     payload = analysis_result.get("payload", {})
     evm = analysis_result.get("evm", {})
 
-    # Integrity verification
-    ingestion_sha256 = analysis_result.get("file_sha256")
-    current_disk_sha256 = None
-    if os.path.exists(input_file_path):
-        with open(input_file_path, "rb") as f:
-            current_disk_sha256 = hashlib.sha256(f.read()).hexdigest()
-
-    if not ingestion_sha256:
-        ingestion_sha256 = current_disk_sha256
-
-    is_intact = (ingestion_sha256 == current_disk_sha256)
+    # Integrity verification (shared Section 65B check — single owner in integrity.py)
+    ingestion_sha256, current_disk_sha256, is_intact = verify_evidence_integrity(
+        analysis_result, input_file_path
+    )
     integrity_status = "CRYPTOGRAPHICALLY INTACT [MATCH]" if is_intact else "INTEGRITY VIOLATED [TAMPERED]"
     file_size_bytes = os.path.getsize(input_file_path) if os.path.exists(input_file_path) else 0
 
@@ -68,7 +63,7 @@ def generate_forensic_txt(
     lines.append("")
 
     # Section 2: Modulation Classification
-    lines.append("2. AUTOMATED MODULATION CLASSIFICATION (AMC)")
+    lines.append("2. AUTOMATED MODULATION CLASSIFICATION (AMC)  [Physics-First Cumulant Engine v3: exact AWGN de-biasing + x2-line FM gate]")
     lines.append("-" * 80)
     mod_name = summary.get("modulation_candidate", "UNKNOWN")
     conf_pct = f"{summary.get('confidence', 0.0) * 100:.1f}%"
@@ -104,6 +99,11 @@ def generate_forensic_txt(
     lines.append(f"Sampling Rate          : {sr:,.0f} Hz ({sr / 1e6:.3f} MS/s)")
     lines.append(f"Center Frequency       : {fc / 1e6:.4f} MHz ({fc:,.0f} Hz)")
     lines.append(f"Transmission Duration  : {dur:.4f} seconds ({tot_samp:,} complex samples)")
+    analyzed = summary.get("analyzed_samples", summary.get("total_samples", 0))
+    total_captured = summary.get("total_captured_samples", analyzed)
+    coverage_pct = summary.get("analysis_coverage_pct", 100.0)
+    if coverage_pct < 100.0:
+        lines.append(f"Analysis Coverage      : {analyzed:,} of {total_captured:,} captured samples ({coverage_pct:.1f}%) - DSP analyzed the first {dur:.3f} s of a {summary.get('captured_duration_s', dur):.3f} s capture")
     lines.append(f"Occupied Bandwidth 99% : {obw_hz / 1e3:.2f} kHz (ITU-R SM.328 Standard)")
     lines.append(f"Half-Power Bandwidth   : {bw3_hz / 1e3:.2f} kHz (3-dB Cutoff)")
     lines.append(f"Estimated SNR          : {snr:+.2f} dB (Welch Minimum Statistics)")

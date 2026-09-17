@@ -57,7 +57,8 @@ Install the core signal processing, web, and reporting packages:
 ===============================================================================
 STEP 4: EXECUTE THE AUTOMATED TEST SUITE (VERIFICATION)
 ===============================================================================
-Confirm that all 22 algorithms, estimators, and pipelines pass 100%:
+Confirm that all 56 algorithms, estimators, pipelines, and security
+regressions pass 100%:
 
     python -m pytest tests/ -v
 
@@ -85,7 +86,14 @@ Expected Output:
     tests/test_fec_identifier.py::test_analog_none_handling PASSED
     tests/test_fec_identifier.py::test_end_to_end_iq_to_fec PASSED
 
-    ==================== 22 passed in ~2.6s ====================
+    ==================== 56 passed in ~10s ====================
+
+Also run the reproducible AMC accuracy benchmark (fixed seed, offline):
+
+    python dataset_tools/accuracy_benchmark.py
+
+Expected result: 100% end-to-end modulation accuracy at 0-20 dB SNR
+(240/240: BPSK, QPSK, 16-QAM), measured through the real DSP pipeline.
 
 ===============================================================================
 STEP 5: LAUNCH THE LOCAL ENGINE & RADAR DASHBOARD
@@ -147,7 +155,7 @@ What happens:
 DOCUMENTATION & KNOWLEDGE TRANSFER DOSSIER
 ===============================================================================
 For full mathematical proofs, algorithm explanations, and project history:
-  - Checkpoint_Document_13September_Sudhith.md (Complete Master Knowledge Transfer)
+  - docs/archive/Checkpoint_Document_13September_Sudhith.md (Master Knowledge Transfer)
   - demodulator_and_documentation/01_WHAT_WE_DID.md (Gap analysis & inventory)
   - demodulator_and_documentation/02_HOW_WE_DID_IT_MATHEMATICS_AND_CODE.md (Math & code)
   - demodulator_and_documentation/03_WHAT_WE_GOT_EMPIRICAL_RESULTS_AND_TESTS.md (Results)

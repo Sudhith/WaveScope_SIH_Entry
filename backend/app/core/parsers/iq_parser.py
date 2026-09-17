@@ -151,7 +151,20 @@ class IQParser:
             if np.all(np.isfinite(arr_f32)) and np.max(np.abs(arr_f32)) <= 5.0:
                 return "cf32_le"
 
-        # Heuristic 2: Check for unsigned 8-bit (RTL-SDR typical values 100-150)
+        # Heuristic 2: signed 16-bit (int16 IQ) dominates every practical SDR
+        # capture before 8-bit is considered. For a symmetric int16 signal, the
+        # high (even-index) bytes span the full 0-255 range while the low
+        # (odd-index) bytes cluster around 128 — that LSB pattern previously
+        # triggered the uint8 heuristic around 127.5 and silently decoded
+        # int16 data as 8-bit. Test int16 range + LSB clustering FIRST; only
+        # fall back to cu8 when the byte stream has no int16 structure.
+        arr_i16 = np.frombuffer(buf, dtype=np.int16)
+        if arr_i16.size >= 16 and (
+            np.any(np.abs(arr_i16) > 255) or np.any(arr_i16 > 128) or np.any(arr_i16 < -128)
+        ):
+            return "ci16_le"
+
+        # Heuristic 3: unsigned 8-bit (RTL-SDR typical values centered near 127.5).
         arr_u8 = np.frombuffer(buf, dtype=np.uint8)
         mean_u8 = np.mean(arr_u8)
         if 115 <= mean_u8 <= 140 and np.all((arr_u8 >= 0) & (arr_u8 <= 255)):

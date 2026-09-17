@@ -81,6 +81,8 @@ def generate_forensic_txt(
     if fec.get("is_standard_code"):
         lines.append(f"Code Rate / Constraint : Rate {fec.get('code_rate')}, K={fec.get('constraint_length')}")
         lines.append(f"Syndrome Error Rate    : {fec.get('syndrome_error_rate', 0.0) * 100:.2f}%")
+    if summary.get("interleaving_status"):
+        lines.append(f"Interleaving Status    : {summary.get('interleaving_status')} ({summary.get('interleaving_family', 'NONE')})")
     lines.append("")
 
     # Section 3: Physical & RF Parameters

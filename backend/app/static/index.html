@@ -570,10 +570,12 @@
             const rows = [
                 ['kappa42 (4th-Order Cumulant)', cums.kappa42!==undefined ? cums.kappa42.toFixed(4) : '-'],
                 ['Circularity |C20|/C21', cums.circularity!==undefined ? cums.circularity.toFixed(4) : '-'],
+                ['Amplitude CV (Ring Std/Mean)', cums.amplitude_cv!==undefined ? cums.amplitude_cv.toFixed(4) : '-'],
                 ['PAPR', cums.papr_linear!==undefined ? (10*Math.log10(cums.papr_linear)).toFixed(2)+' dB' : '-'],
                 ['EVM (Actual Measurement)', evm.evm_pct!==null && evm.evm_pct!==undefined ? fmt(evm.evm_pct,2)+'%  ('+fmt(evm.evm_db,1)+' dB)' : 'N/A'],
                 ['Demod Method', demod.method||'-'],
                 ['Bits Sliced', demod.bit_count ? (demod.bit_count).toLocaleString()+' bits' : '-'],
+                ['Interleaver Family', (data.interleaving && data.interleaving.family) ? data.interleaving.family + ' (' + data.interleaving.status + ')' : '-'],
                 ['Baud Rate', demod.estimated_baud_hz ? (demod.estimated_baud_hz/1000).toFixed(2)+' kBd' : '-'],
                 ['ZCR (Voice Activity)', isAudio ? fmt(sum.zero_crossing_rate,4) : '-'],
                 ['3-dB Bandwidth', bw.bw_3db_hz ? (bw.bw_3db_hz/1000).toFixed(2)+' kHz' : '-'],

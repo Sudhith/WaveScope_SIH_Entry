@@ -15,6 +15,7 @@ from .noise import estimate_noise_floor_min_stats, calculate_snr
 from .demodulator import demodulate
 from .fec_identifier import identify_channel_code
 from .payload_analyzer import analyze_payload
+from .interleaver_detector import detect_interleaving
 
 
 
@@ -104,7 +105,13 @@ def analyze_iq_signal(
     # 6d. Blind Payload & Message Extraction (ASCII strings, sync markers, Shannon entropy)
     payload_result = analyze_payload(demod_result.get("hard_bits"))
 
-    # 6e. Time-Domain Waveform Analysis (first 400 samples)
+    # 6e. Blind Interleaving Detection & Deinterleaving (Hemanth XPLORE Phase 3D.6)
+    interleaver_result = detect_interleaving(
+        demod_result.get("hard_bits"),
+        shannon_entropy=payload_result.get("shannon_entropy", 0.0),
+    )
+
+    # 6f. Time-Domain Waveform Analysis (first 400 samples)
     n_time_pts = min(400, n_samples)
     t_us = (np.arange(n_time_pts) / sample_rate * 1e6).tolist()
     time_domain = {
@@ -183,6 +190,8 @@ def analyze_iq_signal(
             "channel_coding": fec_result["identified_fec"],
             "coding_standard": fec_result["standard_name"],
             "coding_confidence": fec_result["confidence"],
+            "interleaving_status": interleaver_result["status"],
+            "interleaving_family": interleaver_result["family"],
             "detected_message": payload_result["detected_message"],
             "payload_assessment": payload_result["entropy_assessment"],
             "shannon_entropy": payload_result["shannon_entropy"],
@@ -202,6 +211,7 @@ def analyze_iq_signal(
         "instantaneous": inst_params,
         "demodulation": demod_summary,
         "fec_identification": fec_result,
+        "interleaving": interleaver_result,
         "payload": payload_result,
         "bursts": bursts,
 

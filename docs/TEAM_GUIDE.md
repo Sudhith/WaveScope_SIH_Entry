@@ -54,12 +54,17 @@ You can upload a file directly through the `/docs` UI, analyze it, and download 
 
 * **For Offline Testing / Quick Demos:**
   Use `dataset_tools/synthetic_generator.py`. It requires zero downloads and lets you generate signals with custom SNR ($-10\text{ dB}$ to $+30\text{ dB}$) in seconds.
-* **For Academic Benchmarks (RadioML):**
-  If internet is available, run:
+* **For Measured Accuracy (the number we quote):**
   ```bash
-  python dataset_tools/download_radioml.py
+  python dataset_tools/accuracy_benchmark.py --trials 20
   ```
-  This downloads the standard RadioML 2016.10a dataset (11 modulation classes).
+  This runs deterministic ground-truth captures end-to-end through the real DSP
+  pipeline. Every accuracy figure in the README comes from this command.
+* **On RadioML:**
+  The RadioML comparison was scaffolded early but never executed, so no
+  published-benchmark result is claimed and the downloader has been removed.
+  If the team later wants that comparison, add it back **with** the measured
+  confusion matrix, not as an unvalidated script.
 
 ---
 

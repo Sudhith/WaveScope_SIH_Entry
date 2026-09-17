@@ -39,6 +39,9 @@ def analyze_wav_signal(
             sample_rate=float(sample_rate),
             center_freq_hz=float(center_freq_hz or 0.0),
             fft_size=fft_size,
+            # Frames == IQ samples for a stereo I/Q capture, so coverage is
+            # reported against the whole recording, not just what was read.
+            total_captured_samples=meta.get("total_frames"),
         )
         iq_result["source_type"] = "SDR_IQ_STEREO_WAV"
         iq_result["wav_metadata"] = meta
@@ -118,6 +121,18 @@ def analyze_wav_signal(
         "wav_metadata": meta,
         "summary": {
             "duration_s": round(duration_s, 3),
+            # `total_samples` mirrors the I/Q result schema (samples actually
+            # analyzed) so every downstream reporter can read one field name.
+            "total_samples": int(n_samples),
+            # Honest coverage: a truncated audio capture must never claim 100%.
+            "analyzed_samples": int(n_samples),
+            "total_captured_samples": int(meta.get("total_frames") or n_samples),
+            "analysis_coverage_pct": round(
+                100.0 * n_samples / float(meta.get("total_frames") or n_samples), 2
+            ),
+            "captured_duration_s": round(
+                float(meta.get("total_frames") or n_samples) / float(sample_rate), 3
+            ),
             "sample_rate_hz": sample_rate,
             "channels": meta["num_channels"],
             "bits_per_sample": meta["bits_per_sample"],
@@ -126,6 +141,7 @@ def analyze_wav_signal(
             "modulation_candidate": "AUDIO/VOICE",
             "confidence": 1.0,
             "estimated_snr_db": snr_metrics["snr_db"],
+            "snr_measurable": snr_metrics.get("snr_measurable", True),
             "noise_floor_dbm_hz": snr_metrics["noise_floor_dbm_hz"],
             "cfo_hz": 0.0,
             "detected_dtmf": dtmf_digits_str if dtmf_digits_str else "None",

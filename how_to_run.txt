@@ -47,18 +47,23 @@ Install the core signal processing, web, and reporting packages:
 
     pip install -r requirements.txt
 
-*Packages Installed:*
+*Packages Installed (see requirements.txt):*
   - fastapi, uvicorn, python-multipart, pydantic (High-performance API server)
-  - numpy, scipy, soundfile (DSP, Welch PSD, Hilbert, Cumulants, Goertzel)
+  - numpy, scipy (DSP: Welch PSD, Hilbert, cumulants, Goertzel filters)
+  - soundfile (WAV / audio ingestion)
   - reportlab, matplotlib (Section 65B forensic PDF generation)
-  - onnxruntime, scikit-learn (Lightweight CPU ML runtime)
   - pytest (Automated verification test suite)
+
+  NOTE: there are NO machine-learning runtime dependencies. The classifier is
+  closed-form physics (higher-order cumulants), so onnxruntime and
+  scikit-learn were removed from requirements.txt - the project carries a true
+  zero-ML footprint and installs in seconds with no model downloads.
 
 ===============================================================================
 STEP 4: EXECUTE THE AUTOMATED TEST SUITE (VERIFICATION)
 ===============================================================================
-Confirm that all 56 algorithms, estimators, pipelines, and security
-regressions pass 100%:
+Confirm that all 71 algorithms, estimators, honesty checks, pipelines, and
+security regressions pass 100%:
 
     python -m pytest tests/ -v
 
@@ -86,7 +91,7 @@ Expected Output:
     tests/test_fec_identifier.py::test_analog_none_handling PASSED
     tests/test_fec_identifier.py::test_end_to_end_iq_to_fec PASSED
 
-    ==================== 56 passed in ~10s ====================
+    ==================== 71 passed in ~20s ====================
 
 Also run the reproducible AMC accuracy benchmark (fixed seed, offline):
 
@@ -175,6 +180,12 @@ A: Always run pytest or Python from the repository root directory. The root
 Q: Can this run completely offline without an internet connection?
 A: YES, 100%. Once `pip install -r requirements.txt` is run once, all DSP math,
    slicers, parsers, and UI scripts operate locally with zero cloud calls.
+   The dashboard is verified to make ZERO external network requests: the charts
+   are drawn by a bundled local canvas renderer (backend/app/static/plots.js),
+   there is no CDN script, and the four report download links are wired before
+   any chart is drawn, so a plotting failure can never block the forensic
+   reports. A regression test locks this in
+   (tests/test_audit_regressions.py::test_dashboard_has_zero_external_dependencies).
 
 ===============================================================================
 WaveScope SIH26147 | Sovereign Defense Signal Intelligence Engine

@@ -241,6 +241,16 @@ def demodulate(
     """
     mod_upper = modulation.upper().strip() if modulation else "UNKNOWN"
 
+    # Analog carriers (APT video, AM/SSB voice, CW): there is no digital symbol
+    # clock, so emitting a symbol-rate estimate would be fabricated evidence.
+    if "ANALOG" in mod_upper:
+        return {
+            "hard_bits": None, "soft_llrs": None,
+            "estimated_sps": None, "estimated_baud_hz": None,
+            "method": "ANALOG", "bit_count": 0,
+            "note": "Analog carrier - no digital symbol timing applies.",
+        }
+
     # FM: demodulation = instantaneous frequency, already computed upstream
     if any(tag in mod_upper for tag in ("FM", "WBFM", "NBFM")):
         return {
@@ -250,13 +260,35 @@ def demodulate(
             "note": "FM demodulation is instantaneous frequency - already in instantaneous.py.",
         }
 
-    # AM/ASK: not yet implemented
-    if any(tag in mod_upper for tag in ("AM", "DSB", "SSB", "ASK")):
+    # AM/ASK: not yet implemented.
+    # Matched on whole tokens rather than substrings: "AM" is a substring of
+    # "16-QAM" and "64-QAM", so the original substring test swallowed every QAM
+    # label and left the QAM branch below unreachable. It reported "AM/ASK
+    # demodulator not yet implemented" for QAM signals and returned
+    # estimated_baud_hz=None, which the forensic reporters then divided - an
+    # HTTP 500 on any QAM capture.
+    _tokens = set(mod_upper.replace("-", " ").replace("/", " ").replace("_", " ").split())
+    if _tokens & {"AM", "DSB", "SSB", "ASK"}:
         return {
             "hard_bits": None, "soft_llrs": None,
             "estimated_sps": None, "estimated_baud_hz": None,
             "method": "UNSUPPORTED", "bit_count": 0,
             "note": "AM/ASK demodulator not yet implemented. Roadmap item.",
+        }
+
+    # Unidentified input (NOISE / UNKNOWN): no modulation was classified, so
+    # there is no validated symbol clock. The timing estimator nonetheless runs
+    # happily on the autocorrelation of noise and returns a plausible-looking
+    # figure - a noise-only capture reported "Estimated Baud Rate: 285.71 kBd"
+    # while the same record admitted "Demodulation Method: UNSUPPORTED" and
+    # "Bits Sliced: 0". Publishing that is fabricated evidence, so report the
+    # timing as unavailable instead.
+    if _tokens & {"NOISE", "UNKNOWN", "NONE"}:
+        return {
+            "hard_bits": None, "soft_llrs": None,
+            "estimated_sps": None, "estimated_baud_hz": None,
+            "method": "UNSUPPORTED", "bit_count": 0,
+            "note": f"{modulation}: no modulation identified - no symbol timing applies.",
         }
 
     # Estimate symbol timing for all digital modulations

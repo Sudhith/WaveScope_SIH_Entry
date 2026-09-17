@@ -112,8 +112,17 @@ def test_edge_case_zero_energy():
     analysis = analyze_iq_signal(zeros, sample_rate=1000000.0)
 
     assert analysis["summary"]["occupied_bandwidth_hz"] >= 0
-    assert not np.isnan(analysis["summary"]["estimated_snr_db"])
+    # Zero-energy input has no signal power above the noise floor, so SNR is
+    # UNMEASURABLE. The estimator must say so with an explicit None (and flag
+    # it) instead of returning a fabricated 0.0 dB that reads like a real
+    # measurement. Never NaN, never a silent zero.
+    assert analysis["summary"]["estimated_snr_db"] is None
+    assert analysis["summary"]["snr_measurable"] is False
     assert not np.isnan(analysis["power"]["power_dbm"])
+    # Zero energy has no modulation. The classifier used to return a confident
+    # "FM 0.88" for an all-zero 4 KB capture because every cumulant is 0.0.
+    assert analysis["summary"]["modulation_candidate"] == "NOISE"
+    assert analysis["summary"]["confidence"] == 1.0
 
 
 def test_edge_case_pure_gaussian_noise():

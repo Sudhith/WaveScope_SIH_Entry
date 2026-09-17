@@ -139,6 +139,12 @@ def generate_forensic_pdf(
         if coverage_pct < 100.0
         else "Analysis coverage: 100.0% of captured samples."
     )
+    # A null estimated_snr_db is a validity signal, not a measurement: the
+    # estimator returns None when no signal power rises above the noise floor
+    # (noise-only captures). Rendering that as "0.00 dB" once made an
+    # unmeasurable reading indistinguishable from a real 0 dB reading.
+    _snr = summary.get("estimated_snr_db")
+    snr_str = f"{_snr:.2f} dB" if _snr is not None else "N/A (unmeasurable)"
     bw = analysis_result.get("bandwidth", {})
     power = analysis_result.get("power", {})
     cums = analysis_result.get("cumulants", {})
@@ -147,18 +153,45 @@ def generate_forensic_pdf(
     payload = analysis_result.get("payload", {})
     evm = analysis_result.get("evm", {})
 
-    story.append(Paragraph("<b>1. PHYSICAL & RADIO FREQUENCY PARAMETERS</b>", styles["Heading3"]))
+    # Analog audio has no RF carrier, symbol clock or thermal-noise reference.
+    # Report it with audio-native labels rather than RF rows that would print
+    # physically meaningless zeros into a court record.
+    is_audio = analysis_result.get("source_type") == "AUDIO_WAV"
+
+    story.append(Paragraph(
+        "<b>1. PHYSICAL &amp; AUDIO BASEBAND PARAMETERS</b>" if is_audio
+        else "<b>1. PHYSICAL &amp; RADIO FREQUENCY PARAMETERS</b>",
+        styles["Heading3"],
+    ))
 
     param_data = [
         ["Parameter", "Extracted Value", "Parameter", "Extracted Value"],
-        ["Center Frequency", f"{summary.get('center_freq_hz', 0) / 1e6:.4f} MHz", "Sample Rate", f"{summary.get('sample_rate_hz', 0) / 1e6:.3f} MS/s"],
-        ["Occupied Bandwidth (99%)", f"{bw.get('obw_99_hz', summary.get('occupied_bandwidth_hz', 0)) / 1e3:.2f} kHz", "3-dB Bandwidth", f"{bw.get('bw_3db_hz', 0) / 1e3:.2f} kHz"],
-        ["Estimated SNR", f"{summary.get('estimated_snr_db', 0):.2f} dB", "Thermal Noise Floor", f"{summary.get('noise_floor_dbm_hz', 0):.2f} dBm/Hz"],
-        ["Carrier Freq Offset (CFO)", f"{summary.get('cfo_hz', 0):+.2f} Hz", "RMS Signal Power", f"{power.get('power_dbm', 0):.2f} dBm"],
-        ["Transmission Duration", f"{summary.get('duration_s', 0):.4f} seconds", "Total Analyzed Samples", f"{summary.get('total_samples', 0):,}"],
-        ["Modulation Candidate", f"{summary.get('modulation_candidate', 'UNKNOWN')}", "Classification Conf.", f"{summary.get('confidence', 0)*100:.1f}%"],
     ]
+    if is_audio:
+        param_data += [
+            ["Source Format", "WAV analog baseband", "Sample Rate", f"{summary.get('sample_rate_hz', 0) / 1e3:.2f} kS/s"],
+            ["Channels / Resolution", f"{summary.get('channels', 'N/A')} ch @ {summary.get('bits_per_sample', 'N/A')}-bit PCM", "Analyzed Samples", f"{summary.get('total_samples', 0):,} real"]
+            ,["Peak Audio Frequency", f"{summary.get('peak_freq_hz', 0) / 1e3:.3f} kHz", "Zero-Crossing Rate", f"{summary.get('zero_crossing_rate', 0):.4f}"],
+            ["Estimated SNR", "N/A - no thermal-noise reference for analog audio", "Occupied Bandwidth (99%)", f"{bw.get('obw_99_hz', summary.get('occupied_bandwidth_hz', 0)) / 1e3:.2f} kHz"],
+            ["RMS Level", f"{power.get('dbfs_rms', 0):.2f} dBFS" if power.get('dbfs_rms') is not None else "N/A", "Peak Level", f"{power.get('dbfs_peak', 0):.2f} dBFS" if power.get('dbfs_peak') is not None else "N/A"],
+            ["Transmission Duration", f"{summary.get('duration_s', 0):.4f} seconds", "Classification Conf.", f"{summary.get('confidence', 0)*100:.1f}%"],
+        ]
+    else:
+        param_data += [
+            ["Center Frequency", f"{summary.get('center_freq_hz', 0) / 1e6:.4f} MHz", "Sample Rate", f"{summary.get('sample_rate_hz', 0) / 1e6:.3f} MS/s"],
+            ["Occupied Bandwidth (99%)", f"{bw.get('obw_99_hz', summary.get('occupied_bandwidth_hz', 0)) / 1e3:.2f} kHz", "3-dB Bandwidth", f"{bw.get('bw_3db_hz', 0) / 1e3:.2f} kHz"],
+            ["Estimated SNR", snr_str, "Thermal Noise Floor", f"{summary.get('noise_floor_dbm_hz', 0):.2f} dBm/Hz"],
+            ["Carrier Freq Offset (CFO)", f"{summary.get('cfo_hz', 0):+.2f} Hz", "RMS Signal Power", f"{power.get('power_dbm', 0):.2f} dBm"],
+            ["Transmission Duration", f"{summary.get('duration_s', 0):.4f} seconds", "Total Analyzed Samples", f"{summary.get('total_samples', 0):,}"],
+            ["Modulation Candidate", f"{summary.get('modulation_candidate', 'UNKNOWN')}", "Classification Conf.", f"{summary.get('confidence', 0)*100:.1f}%"],
+        ]
     param_data.append(["Analysis Coverage", coverage_note, "", ""])
+    if summary.get("analog_standard"):
+        param_data.append([
+            "Analog Identification", str(summary.get("analog_standard")),
+            "Line-Rate Evidence",
+            f"2.000 Hz @ {summary.get('analog_line_strength_db')} dB",
+        ])
 
     param_table = Table(param_data, colWidths=[4.2 * cm, 4.3 * cm, 4.2 * cm, 4.3 * cm])
     param_table.setStyle(TableStyle([
@@ -174,19 +207,44 @@ def generate_forensic_pdf(
     story.append(Spacer(1, 0.12 * inch))
 
     # 4. Signal Quality, Modulation Invariants & EVM Table
-    story.append(Paragraph("<b>2. SIGNAL QUALITY, MODULATION INVARIANTS & EVM</b>", styles["Heading3"]))
+    story.append(Paragraph(
+        "<b>2. AUDIO SIGNAL QUALITY</b>" if is_audio
+        else "<b>2. SIGNAL QUALITY, MODULATION INVARIANTS &amp; EVM</b>",
+        styles["Heading3"],
+    ))
     evm_str = f"{evm.get('evm_pct'):.2f}% ({evm.get('evm_db'):.1f} dB)" if evm.get("evm_pct") is not None else "N/A"
-    quality_data = [
-        ["Quality Metric", "Value", "Quality Metric", "Value"],
-        ["Fourth-Order Cumulant κ42", f"{cums.get('kappa42', 'N/A')}", "Circularity |C20|/C21", f"{cums.get('circularity', 'N/A')}"],
-        ["PAPR (Linear / dB)", f"{cums.get('papr_linear', 'N/A')} ({cums.get('papr_db', 'N/A')} dB)", "Envelope Kurtosis", f"{cums.get('kurtosis_amp', 'N/A')}"],
-        ["Error Vector Mag (EVM)", evm_str, "Demodulation Slicer", f"{demod.get('method', 'N/A')}"],
-        ["Estimated Symbol Rate", f"{demod.get('estimated_baud_hz', 0)/1e3:.2f} kBd", "Total Bits Sliced", f"{demod.get('bit_count', 0):,} bits"],
-        ["Channel Coding (FEC)", f"{summary.get('coding_standard', fec.get('standard_name', 'UNCODED'))[:26]}", "Syndrome Error Rate", f"{fec.get('syndrome_error_rate', 'N/A')}"],
-    ]
-    inter_status = summary.get("interleaving_status") or analysis_result.get("interleaving", {}).get("status", "NOT_DETECTED")
-    inter_family = summary.get("interleaving_family") or analysis_result.get("interleaving", {}).get("family", "NONE")
-    quality_data.append(["Interleaver Signature", f"{inter_family} ({inter_status})", "Amplitude CV (Ring)", f"{cums.get('amplitude_cv', 'N/A')}"])
+    # The demodulator returns estimated_baud_hz=None (and bit_count=0) whenever no
+    # digital symbol timing could be recovered - e.g. analog video/audio carriers,
+    # or a slicer failure. Report that honestly instead of dividing None.
+    baud_hz = demod.get("estimated_baud_hz")
+    baud_str = f"{baud_hz / 1e3:.2f} kBd" if baud_hz is not None else "N/A (no symbol timing)"
+    bit_count_str = f"{demod.get('bit_count') or 0:,} bits"
+    baud_slice_str = (
+        f"{bit_count_str} at ~{baud_hz / 1e3:.1f} kBd"
+        if baud_hz is not None
+        else f"{bit_count_str} (no symbol timing recovered)"
+    )
+    if is_audio:
+        quality_data = [
+            ["Quality Metric", "Value", "Quality Metric", "Value"],
+            ["Modulation Class", f"{summary.get('modulation_candidate', 'AUDIO/VOICE')}", "Classification Basis", "Audio baseband (no RF demod)"],
+            ["Bits Sliced", "N/A - analog baseband", "Estimated Symbol Rate", "N/A - no symbol clock"],
+            ["Channel Coding (FEC)", "N/A - audio carries no code", "Error Vector Mag (EVM)", "N/A - no constellation"],
+            ["Crest Factor", f"{power.get('crest_factor_db', 'N/A')} dB", "Zero-Crossing Rate", f"{summary.get('zero_crossing_rate', 'N/A')}"],
+        ]
+    else:
+        quality_data = [
+            ["Quality Metric", "Value", "Quality Metric", "Value"],
+            ["Fourth-Order Cumulant κ42", f"{cums.get('kappa42', 'N/A')}", "Circularity |C20|/C21", f"{cums.get('circularity', 'N/A')}"],
+            ["PAPR (Linear / dB)", f"{cums.get('papr_linear', 'N/A')} ({cums.get('papr_db', 'N/A')} dB)", "Envelope Kurtosis", f"{cums.get('kurtosis_amp', 'N/A')}"],
+            ["Error Vector Mag (EVM)", evm_str, "Demodulation Slicer", f"{demod.get('method', 'N/A')}"],
+            ["Estimated Symbol Rate", baud_str, "Total Bits Sliced", bit_count_str],
+            ["Channel Coding (FEC)", f"{summary.get('coding_standard', fec.get('standard_name', 'UNCODED'))[:26]}", "Syndrome Error Rate", f"{fec.get('syndrome_error_rate', 'N/A')}"],
+        ]
+    if not is_audio:
+        inter_status = summary.get("interleaving_status") or analysis_result.get("interleaving", {}).get("status", "NOT_DETECTED")
+        inter_family = summary.get("interleaving_family") or analysis_result.get("interleaving", {}).get("family", "NONE")
+        quality_data.append(["Interleaver Signature", f"{inter_family} ({inter_status})", "Amplitude CV (Ring)", f"{cums.get('amplitude_cv', 'N/A')}"])
     if summary.get("detected_dtmf") and summary.get("detected_dtmf") != "None":
         quality_data.append(["Dialed DTMF Digits", summary["detected_dtmf"], "CTCSS Tone", summary.get("detected_ctcss_tone", "None")])
 
@@ -258,7 +316,11 @@ def generate_forensic_pdf(
     story.append(PageBreak())
 
     # 6. Demodulated Bitstream & Telemetry Payload
-    story.append(Paragraph("<b>4. DEMODULATED BITSTREAM & TELEMETRY PAYLOAD</b>", styles["Heading3"]))
+    story.append(Paragraph(
+        "<b>4. AUDIO PAYLOAD &amp; BASEBAND ANALYSIS</b>" if is_audio
+        else "<b>4. DEMODULATED BITSTREAM &amp; TELEMETRY PAYLOAD</b>",
+        styles["Heading3"],
+    ))
 
     det_msg = payload.get("detected_message") or summary.get("detected_message") or "No ASCII message extracted"
     entropy_val = payload.get("shannon_entropy", 0.0)
@@ -277,12 +339,20 @@ def generate_forensic_pdf(
         inter_details += f" [{p_str}]"
     esc_inter = html.escape(inter_details)
 
-    payload_summary_html = (
-        f"<b>Extracted Plaintext / Telemetry:</b> <font color='#006622'><b>{esc_msg}</b></font><br/>"
-        f"<b>Shannon Information Entropy:</b> {entropy_val:.2f} bits/byte ({esc_desc})<br/>"
-        f"<b>Demodulated Bit Slices:</b> {demod.get('bit_count', 0):,} bits at ~{demod.get('estimated_baud_hz', 0)/1e3:.1f} kBd<br/>"
-        f"<b>Interleaver Analysis:</b> {esc_inter}<br/>"
-    )
+    if is_audio:
+        payload_summary_html = (
+            f"<b>Detected Audio Content:</b> <font color='#006622'><b>{esc_msg}</b></font><br/>"
+            f"<b>Shannon Information Entropy:</b> N/A - no bitstream exists for analog audio<br/>"
+            f"<b>Demodulated Bit Slices:</b> N/A - analog baseband carries no digital bits<br/>"
+            f"<b>Interleaver Analysis:</b> N/A - no coded bitstream to permute<br/>"
+        )
+    else:
+        payload_summary_html = (
+            f"<b>Extracted Plaintext / Telemetry:</b> <font color='#006622'><b>{esc_msg}</b></font><br/>"
+            f"<b>Shannon Information Entropy:</b> {entropy_val:.2f} bits/byte ({esc_desc})<br/>"
+            f"<b>Demodulated Bit Slices:</b> {baud_slice_str}<br/>"
+            f"<b>Interleaver Analysis:</b> {esc_inter}<br/>"
+        )
     story.append(Paragraph(payload_summary_html, styles["Normal"]))
     story.append(Spacer(1, 0.08 * inch))
 

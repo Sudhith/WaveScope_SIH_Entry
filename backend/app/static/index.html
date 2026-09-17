@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>WaveScope — Automated Signal Intelligence &amp; Forensics</title>
-    <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+    <!-- Self-contained canvas renderer: no CDN, renders on an air-gapped host. -->
+    <script src="/static/plots.js"></script>
     <style>
         :root {
             --bg-dark: #090e17;
@@ -546,8 +547,13 @@
                 else if (snrVal >= 5) snrTag = '🟡 Operational (5-15 dB) | ' + snrTag;
                 else if (snrVal >= 0) snrTag = '🟠 Marginal (0-5 dB) | ' + snrTag;
                 else snrTag = '🔴 Sub-Noise (<0 dB) | ' + snrTag;
+            } else {
+                // null SNR = no signal power above the noise floor (noise-only
+                // capture). Say unmeasurable, never a fabricated 0.0 dB.
+                snrTag = '⚪ Unmeasurable (no signal above floor) | ' + snrTag;
             }
-            document.getElementById('kpi-snr').innerText = fmt(sum.estimated_snr_db,1)+' dB';
+            document.getElementById('kpi-snr').innerText =
+                (snrVal === undefined || snrVal === null) ? 'N/A' : fmt(snrVal, 1) + ' dB';
             document.getElementById('kpi-noise').innerText = snrTag;
 
             const cfo = sum.cfo_hz || 0;
@@ -625,7 +631,11 @@
                 content += (payload.hexdump || '[Demodulated bits sliced]');
                 bitsHex.innerText = content;
 
-                bitsMeta.innerText = 'Entropy: ' + (payload.shannon_entropy !== undefined ? payload.shannon_entropy : '-') + ' bits/byte (' + (payload.entropy_assessment || 'N/A') + ') | Baud: ' + ((demod.estimated_baud_hz||0)/1000).toFixed(1) + ' kBd | FEC: ' + (fec.standard_name||'Uncoded');
+                // Never render a null symbol rate as "0.0 kBd": that reads as a
+                // real measurement. Say N/A when no symbol clock was recovered.
+                const baudTxt = (demod.estimated_baud_hz === null || demod.estimated_baud_hz === undefined)
+                    ? 'N/A' : (demod.estimated_baud_hz / 1000).toFixed(1) + ' kBd';
+                bitsMeta.innerText = 'Entropy: ' + (payload.shannon_entropy !== undefined ? payload.shannon_entropy : '-') + ' bits/byte (' + (payload.entropy_assessment || 'N/A') + ') | Baud: ' + baudTxt + ' | FEC: ' + (fec.standard_name||'Uncoded');
             } else if (isAudio) {
                 bitsCard.classList.remove('hidden');
                 bitsTag.innerText = 'AUDIO';
@@ -635,12 +645,31 @@
                 content += dtmf + '\n' + ctcss + '\nZero-Crossing Rate: ' + fmt(sum.zero_crossing_rate, 4);
                 bitsHex.innerText = content;
                 bitsMeta.innerText = 'Audio stream analysis — analog baseband signal';
+            } else {
+                // No digital payload and not audio: FM, an unresolved carrier, or
+                // pure noise. Hide the card entirely — the branches above only
+                // ever WRITE to it, so without this the panel kept showing the
+                // previous capture's bit count, baud rate and FEC standard. An
+                // examiner analysing an FM capture straight after a QPSK one
+                // would have read stale evidence.
+                bitsCard.classList.add('hidden');
+                bitsHex.innerText = '';
+                bitsMeta.innerText = '';
+                bitsTag.innerText = '';
             }
 
+            // ── Export buttons ────────────────────────────────────────────────
+            // Wired BEFORE any plotting on purpose: charts are presentational,
+            // and a chart failure must never deprive the examiner of the
+            // forensic reports. (A CDN chart library used to throw here and
+            // leave all four download links dead.)
+            wireExportButtons(filename, sr, fc, iqFormatChoice);
+
+            try {
             // ── PSD Plot ──────────────────────────────────────────────────────
             if (data.spectrum) {
-                const freqs = data.spectrum.frequencies_hz.map(f=>(f/1e3).toFixed(3));
-                Plotly.newPlot('psd-plot', [{ x:freqs, y:data.spectrum.psd_db, mode:'lines', line:{color:'#00ff88',width:1.2}, fill:'tozeroy', fillcolor:'rgba(0,255,136,0.06)', name:'PSD' }], { margin:{t:8,b:38,l:45,r:15}, paper_bgcolor:'#111a28', plot_bgcolor:'#0c1420', xaxis:{title:'Freq Offset (kHz)',color:'#8492a6',gridcolor:'#1e2f46'}, yaxis:{title:'dBm/Hz',color:'#8492a6',gridcolor:'#1e2f46'} }, {responsive:true});
+                const freqs = data.spectrum.frequencies_hz.map(f=>f/1e3);
+                WSPlots.line('psd-plot', [{ x:freqs, y:data.spectrum.psd_db, color:'#00ff88', width:1.2, fill:true, name:'PSD' }], { xLabel:'Freq Offset (kHz)', yLabel:'dBm/Hz' });
             }
 
             // ── Time-Domain Waveform Plot ─────────────────────────────────────
@@ -648,27 +677,15 @@
                 const td = data.time_domain;
                 if (!isAudio && td.i && td.q) {
                     document.getElementById('timedomain-title').innerText = 'Time-Domain Waveform (I & Q Channels)';
-                    Plotly.newPlot('timedomain-plot', [
-                        { x: td.time_us, y: td.i, mode: 'lines', name: 'I(t)', line: { color: '#00d2ff', width: 1.2 } },
-                        { x: td.time_us, y: td.q, mode: 'lines', name: 'Q(t)', line: { color: '#ffaa00', width: 1.2 } }
-                    ], {
-                        margin: { t: 8, b: 38, l: 45, r: 15 },
-                        paper_bgcolor: '#111a28', plot_bgcolor: '#0c1420',
-                        xaxis: { title: 'Time (µs)', color: '#8492a6', gridcolor: '#1e2f46' },
-                        yaxis: { title: 'Amplitude', color: '#8492a6', gridcolor: '#1e2f46' },
-                        legend: { font: { color: '#8492a6' }, orientation: 'h', y: 1.15 }
-                    }, { responsive: true });
+                    WSPlots.line('timedomain-plot', [
+                        { x: td.time_us, y: td.i, color: '#00d2ff', width: 1.2, name: 'I(t)' },
+                        { x: td.time_us, y: td.q, color: '#ffaa00', width: 1.2, name: 'Q(t)' }
+                    ], { xLabel: 'Time (µs)', yLabel: 'Amplitude' });
                 } else if (isAudio && td.amplitude) {
                     document.getElementById('timedomain-title').innerText = 'Time-Domain Audio Amplitude';
-                    Plotly.newPlot('timedomain-plot', [
-                        { x: td.time_ms, y: td.amplitude, mode: 'lines', name: 's(t)', line: { color: '#00ff88', width: 1.2 } }
-                    ], {
-                        margin: { t: 8, b: 38, l: 45, r: 15 },
-                        paper_bgcolor: '#111a28', plot_bgcolor: '#0c1420',
-                        xaxis: { title: 'Time (ms)', color: '#8492a6', gridcolor: '#1e2f46' },
-                        yaxis: { title: 'Amplitude', color: '#8492a6', gridcolor: '#1e2f46' },
-                        showlegend: false
-                    }, { responsive: true });
+                    WSPlots.line('timedomain-plot', [
+                        { x: td.time_ms, y: td.amplitude, color: '#00ff88', width: 1.2, name: 's(t)' }
+                    ], { xLabel: 'Time (ms)', yLabel: 'Amplitude' });
                 }
             }
 
@@ -686,25 +703,23 @@
                 }
                 const xLabels = sg.frequencies_hz.map(f=>(f/1e3).toFixed(1));
                 const yLabels = sg.times_s.map(t=>t.toFixed(3));
-                Plotly.newPlot('spectrogram-plot', [{
-                    z: z, type: 'heatmap',
-                    colorscale: [[0,'#090e17'],[0.2,'#001133'],[0.4,'#003388'],[0.6,'#0066cc'],[0.8,'#00aaff'],[1.0,'#ffffff']],
-                    showscale: false,
-                    x: xLabels, y: yLabels,
-                    zmin: sg.min_db + 5, zmax: sg.max_db,
-                    hovertemplate: '%{x} kHz, t=%{y}s<br>%{z:.1f} dBm/Hz<extra></extra>'
-                }], {
-                    margin:{t:8,b:38,l:45,r:10}, paper_bgcolor:'#111a28', plot_bgcolor:'#0c1420',
-                    xaxis:{title:'kHz', color:'#8492a6', showgrid:false},
-                    yaxis:{title:'Time (s)', color:'#8492a6', showgrid:false}
-                }, {responsive:true});
+                WSPlots.heatmap('spectrogram-plot', {
+                    z: z, zmin: sg.min_db + 5, zmax: sg.max_db,
+                    xEndLabel: xLabels.length ? xLabels[xLabels.length - 1] : '',
+                    yEndLabel: yLabels.length ? yLabels[yLabels.length - 1] : '',
+                    xLabel: 'kHz offset', yLabel: 'Time (s)'
+                });
             }
 
             // ── Constellation ─────────────────────────────────────────────────
             if (data.constellation) {
                 const cc = isAudio ? '#ffaa00' : '#00d2ff';
                 const cname = isAudio ? 'Audio Amplitude' : 'IQ Symbols';
-                Plotly.newPlot('constellation-plot', [{ x:data.constellation.i, y:data.constellation.q, mode:'markers', marker:{size:isAudio?1.5:2.5, color:cc, opacity:0.5}, name:cname }], { margin:{t:8,b:30,l:40,r:15}, paper_bgcolor:'#111a28', plot_bgcolor:'#0c1420', xaxis:{title:'In-Phase (I)',color:'#8492a6',gridcolor:'#1e2f46',zerolinecolor:'#334455'}, yaxis:{title:'Quadrature (Q)',color:'#8492a6',gridcolor:'#1e2f46',zerolinecolor:'#334455'} }, {responsive:true});
+                WSPlots.scatter('constellation-plot', {
+                    x: data.constellation.i, y: data.constellation.q,
+                    color: cc, size: isAudio ? 1.4 : 2.0, name: cname,
+                    xLabel: 'In-Phase (I)', yLabel: 'Quadrature (Q)'
+                });
             }
 
             // ── Forensic Details ──────────────────────────────────────────────
@@ -738,17 +753,26 @@
             html += '<b>Spectrogram:</b> Real STFT (' + (data.spectrogram ? data.spectrogram.frequencies_hz.length + ' freq bins x ' + data.spectrogram.times_s.length + ' time frames' : 'N/A') + ')<br>';
             document.getElementById('details-box').innerHTML = html;
 
-            // ── Export buttons ────────────────────────────────────────────────
-            document.getElementById('report-card').classList.remove('hidden');
+            } catch (plotErr) {
+                // Charts are presentational only: never let one blank the
+                // results view. The reports above are already reachable.
+                console.warn('Plot rendering failed:', plotErr);
+            }
+        }
+
+        function wireExportButtons(filename, sr, fc, iqFormatChoice) {
+            const card = document.getElementById('report-card');
+            if (card) card.classList.remove('hidden');
             const dlParams = new URLSearchParams();
             if (sr) dlParams.append('sample_rate', sr);
             if (fc) dlParams.append('center_freq', fc);
             if (iqFormatChoice) dlParams.append('iq_format', iqFormatChoice);
             const dlQs = '?' + dlParams.toString();
-            document.getElementById('pdf-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/pdf' + dlQs;
-            document.getElementById('txt-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/txt' + dlQs;
-            document.getElementById('json-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/json' + dlQs;
-            document.getElementById('csv-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/csv' + dlQs;
+            const stem = '/api/report/' + encodeURIComponent(filename);
+            document.getElementById('pdf-download-btn').href = stem + '/pdf' + dlQs;
+            document.getElementById('txt-download-btn').href = stem + '/txt' + dlQs;
+            document.getElementById('json-download-btn').href = stem + '/json' + dlQs;
+            document.getElementById('csv-download-btn').href = stem + '/csv' + dlQs;
         }
     </script>
 </body>

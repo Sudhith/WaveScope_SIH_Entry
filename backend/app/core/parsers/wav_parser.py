@@ -101,6 +101,14 @@ class WAVParser:
         else:
             frames_to_read = total_frames
 
+        # Record the true capture extent so callers can report honest coverage.
+        # The 30 s forensic default truncates long captures, and presenting a
+        # prefix analysis as a complete one is a correctness failure for a tool
+        # that reports evidence.
+        meta["total_frames"] = int(total_frames)
+        meta["analyzed_frames"] = int(frames_to_read)
+        meta["truncated"] = bool(frames_to_read < total_frames)
+
         bytes_to_read = frames_to_read * bytes_per_frame
 
         with open(file_path, "rb") as f:

@@ -398,8 +398,8 @@ To make automated signal output admissible as digital forensic evidence in an In
 | **Cumulant $C_{42}$ for Gaussian Noise** | Identically **$0.000$** for infinite samples; asymptotic zero under AWGN. | ✅ VERIFIED |
 | **Goertzel Algorithm Complexity** | $O(N)$ real operations per target frequency vs $O(N \log N)$ complex for FFT. | ✅ VERIFIED |
 | **DTMF Frequency Twist** | ITU-T Q.23 accepts forward twist $\le +4\text{ dB}$ and reverse twist $\ge -8\text{ dB}$. | ✅ VERIFIED |
-| **RadioML 2016.10a Dimension** | Exactly 220,000 samples, 11 classes, 20 SNR levels, shape `(2, 128)`. | ✅ VERIFIED |
-| **RadioML 2018.01a Dimension** | Exactly 2,555,904 samples, 24 classes, 26 SNR levels, shape `(1024, 2)`. | ✅ VERIFIED |
+| **RadioML 2016.10a Dimension** | Exactly 220,000 samples, 11 classes, 20 SNR levels, shape `(2, 128)`. | ⚠️ PUBLISHED FACT, NOT EXERCISED — this build ships no RadioML dataset. All accuracy figures come from `dataset_tools/accuracy_benchmark.py` (synthetic ground truth, deterministic seed 20260917). |
+| **RadioML 2018.01a Dimension** | Exactly 2,555,904 samples, 24 classes, 26 SNR levels, shape `(1024, 2)`. | ⚠️ PUBLISHED FACT, NOT EXERCISED — see above. Stated as literature, never as a result of this codebase. |
 | **4 GB RAM Capability** | Python mmap reads 64k chunks in ~0.5MB heap memory. Zero OOM risk. | ✅ VERIFIED |
 | **Docker Offline Flag** | `docker run --network none` completely disables socket networking. | ✅ VERIFIED |
 

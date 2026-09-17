@@ -87,14 +87,19 @@ def calculate_snr(
         p_noise = noise_floor_linear * total_bw
 
     if p_signal <= 0:
-        snr_db = 0.0
+        # NOT a measurement: report unmeasurable rather than a fabricated 0.00 dB
+        # that is indistinguishable from a real 0 dB reading in the reports.
+        snr_db = None
+        measurable = False
     else:
         snr_db = 10.0 * np.log10((p_signal / p_noise) + 1e-12)
+        measurable = True
 
     peak_snr_db = np.max(10.0 * np.log10(psd_linear + 1e-18)) - noise_floor_db
 
     return {
-        "snr_db": round(float(snr_db), 2),
+        "snr_db": None if snr_db is None else round(float(snr_db), 2),
+        "snr_measurable": measurable,
         "peak_snr_db": round(float(peak_snr_db), 2),
         "noise_floor_dbm_hz": round(noise_floor_db, 2),
     }

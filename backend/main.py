@@ -1,6 +1,5 @@
 import os
 import sys
-import shutil
 import hashlib
 from pathlib import Path
 from typing import Optional
@@ -16,7 +15,7 @@ from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.parsers.iq_parser import IQParser
-from app.core.parsers.wav_parser import WAVParser
+from app.core.ingest import resolve_capture_parameters
 from app.core.dsp.iq_analyzer import analyze_iq_signal
 from app.core.dsp.wav_analyzer import analyze_wav_signal
 from app.reports.forensic_pdf import generate_forensic_pdf
@@ -113,35 +112,31 @@ def resolve_and_analyze(
             detail=f"Unsupported file format '{ext}'. Allowed formats: SDR I/Q captures (.iq, .raw, .bin, .cf32, .ci16, .cu8, .sigmf-data, .blue) and audio files (.wav)."
         )
 
-    fn_meta = IQParser.infer_filename_metadata(filename)
+    # Single owner of ingestion policy - see app/core/ingest.py. Both this
+    # analyzer and POST /api/upload delegate here so the parameters reported at
+    # upload time are exactly the parameters the DSP chain then applies.
+    try:
+        params = resolve_capture_parameters(
+            filename, file_path, sample_rate, center_freq, iq_format
+        )
+    except ValueError as ve:
+        detail = str(ve)
+        if "WAV" in detail or "RIFF" in detail:
+            raise HTTPException(status_code=400, detail=f"Invalid or corrupt WAV file: {detail}")
+        raise HTTPException(status_code=400, detail=detail)
 
-    # Auto-resolve center frequency
-    effective_fc = center_freq
-    if effective_fc is None or effective_fc <= 0:
-        if fn_meta.get("center_freq_hz"):
-            effective_fc = fn_meta["center_freq_hz"]
-        else:
-            effective_fc = 0.0
-
-    if ext in [".wav", ".wave"]:
+    if params.is_wav:
         try:
-            result = analyze_wav_signal(str(file_path), center_freq_hz=effective_fc)
+            result = analyze_wav_signal(str(file_path), center_freq_hz=params.center_freq_hz)
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=f"Invalid or corrupt WAV file: {str(ve)}")
         except Exception as e:
             raise HTTPException(status_code=422, detail=f"WAV signal analysis error: {str(e)}")
     else:
-        # IQ format determination
-        if iq_format is None or str(iq_format).lower() == "auto":
-            iq_format = IQParser.infer_format(str(file_path))
-        elif iq_format not in IQParser.FORMAT_SPECS:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unsupported IQ format '{iq_format}'. Valid choices: {list(IQParser.FORMAT_SPECS.keys())} or 'auto'."
-            )
-
         try:
-            iq_samples, meta = IQParser.read_samples(str(file_path), dtype=iq_format, max_samples=200000)
+            iq_samples, meta = IQParser.read_samples(
+                str(file_path), dtype=params.iq_format, max_samples=200000
+            )
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Failed to read IQ samples: {str(e)}")
 
@@ -151,21 +146,23 @@ def resolve_and_analyze(
                 detail=f"File '{filename}' contains insufficient samples for DSP analysis (minimum 16 samples required)."
             )
 
-        # Auto-resolve sample rate for IQ
-        effective_sr = sample_rate
-        if effective_sr is None or effective_sr <= 0:
-            if meta.get("native_sample_rate_hz"):
-                effective_sr = float(meta["native_sample_rate_hz"])
-            elif fn_meta.get("sample_rate_hz"):
-                effective_sr = float(fn_meta["sample_rate_hz"])
-            else:
-                effective_sr = 2000000.0  # 2 MSPS standard SDR default
+        # Re-resolve once the capture's own header rate is known: an SDR header
+        # outranks a filename hint. Precedence still lives solely in ingest.py.
+        if meta.get("native_sample_rate_hz"):
+            params = resolve_capture_parameters(
+                filename,
+                file_path,
+                sample_rate,
+                center_freq,
+                iq_format,
+                native_sample_rate_hz=meta.get("native_sample_rate_hz"),
+            )
 
         try:
             result = analyze_iq_signal(
                 iq_samples=iq_samples,
-                sample_rate=effective_sr,
-                center_freq_hz=effective_fc,
+                sample_rate=params.sample_rate_hz,
+                center_freq_hz=params.center_freq_hz,
                 total_captured_samples=meta.get("total_samples"),
             )
             result["file_metadata"] = meta
@@ -221,45 +218,27 @@ async def upload_file(
             detail="Uploaded file is too small to contain valid signal data (minimum 16 bytes required)."
         )
 
-    # Auto-extract or resolve metadata
-    detected_sr = sample_rate
-    detected_fc = center_freq
-    detected_fmt = "auto"
-
-    fn_meta = IQParser.infer_filename_metadata(file.filename)
-    if fn_meta.get("center_freq_hz") and (detected_fc is None or detected_fc <= 0):
-        detected_fc = fn_meta["center_freq_hz"]
-
-    if ext in [".wav", ".wave"]:
-        try:
-            wav_meta = WAVParser.parse_header(str(file_path))
-            detected_sr = float(wav_meta["sample_rate"])
-            detected_fmt = "WAV"
-        except Exception as e:
-            file_path.unlink(missing_ok=True)
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid or corrupt WAV file header: {str(e)}"
-            )
-    else:
-        detected_fmt = IQParser.infer_format(str(file_path))
-        if detected_sr is None or detected_sr <= 0:
-            if fn_meta.get("sample_rate_hz"):
-                detected_sr = fn_meta["sample_rate_hz"]
-            else:
-                detected_sr = 2000000.0
-
-    if detected_fc is None or detected_fc <= 0:
-        detected_fc = 0.0
+    # Single owner of ingestion policy - see app/core/ingest.py. This is the
+    # same resolver the analyzer uses, so what upload reports here is exactly
+    # what the DSP chain will apply to this file.
+    try:
+        params = resolve_capture_parameters(safe_name, file_path, sample_rate, center_freq)
+    except Exception as e:
+        file_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail=f"Could not resolve capture parameters: {str(e)}"
+        )
 
     return {
         "filename": safe_name,
         "saved_path": str(file_path),
         "sha256": sha.hexdigest(),
         "file_size_bytes": total_bytes,
-        "detected_format": detected_fmt,
-        "sample_rate_hz": detected_sr,
-        "center_freq_hz": detected_fc,
+        "detected_format": params.label,
+        "sample_rate_hz": params.sample_rate_hz,
+        "sample_rate_source": params.sample_rate_source,
+        "center_freq_hz": params.center_freq_hz,
         "message": "File ingested, validated, and cryptographically sealed with SHA-256.",
     }
 
@@ -278,89 +257,70 @@ def run_analysis(
     return JSONResponse(result)
 
 
-@app.get("/api/report/{filename}/pdf")
-def get_pdf_report(
+# Report formats share one route: identical validation, analysis and error
+# handling, differing only in the renderer, output filename and media type.
+# They used to be four near-identical handlers, so any fix to the report flow
+# had to be made four times (and once was not).
+REPORT_FORMATS = {
+    "pdf": {
+        "media_type": "application/pdf",
+        "suffix": "_Report.pdf",
+        "download": "_Forensic_Report.pdf",
+        "render": lambda result, src, out: generate_forensic_pdf(result, src, out),
+    },
+    "txt": {
+        "media_type": "text/plain; charset=utf-8",
+        "suffix": "_Docket.txt",
+        "download": "_Docket.txt",
+        "render": lambda result, src, out: generate_forensic_txt(result, src, out),
+    },
+    "json": {
+        "media_type": "application/json",
+        "suffix": "_Analysis.json",
+        "download": "_WaveScope_Analysis.json",
+        "render": lambda result, src, out: export_analysis_json(result, out),
+    },
+    "csv": {
+        "media_type": "text/csv",
+        "suffix": "_Parameters.csv",
+        "download": "_WaveScope_Parameters.csv",
+        "render": lambda result, src, out: export_parameters_csv(result, result["filename"], out),
+    },
+}
+
+
+@app.get("/api/report/{filename}/{fmt}")
+def get_forensic_report(
     filename: str,
+    fmt: str,
     sample_rate: Optional[float] = None,
     center_freq: Optional[float] = None,
     iq_format: Optional[str] = "auto",
 ):
     """
-    Generates and returns Section 65B court-admissible PDF report.
+    Generates and returns a forensic deliverable for one capture.
+
+    Supported formats:
+      * pdf  - Section 65B court-admissible report
+      * txt  - human-readable plain text docket
+      * json - full structured analysis metrics
+      * csv  - the exported signal parameter table
     """
+    spec = REPORT_FORMATS.get(fmt.lower())
+    if spec is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported report format '{fmt}'. Valid formats: {list(REPORT_FORMATS.keys())}.",
+        )
+
     result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
-    file_path = UPLOAD_DIR / result["filename"]
-    pdf_out = OUTPUT_DIR / f"{Path(result['filename']).stem}_Report.pdf"
-    generate_forensic_pdf(result, str(file_path), str(pdf_out))
+    stem = Path(result["filename"]).stem
+    source_path = UPLOAD_DIR / result["filename"]
+    out_path = OUTPUT_DIR / f"{stem}{spec['suffix']}"
+    spec["render"](result, str(source_path), str(out_path))
 
     return FileResponse(
-        str(pdf_out),
-        media_type="application/pdf",
-        filename=f"{Path(result['filename']).stem}_Forensic_Report.pdf",
-    )
-
-
-@app.get("/api/report/{filename}/txt")
-def get_txt_report(
-    filename: str,
-    sample_rate: Optional[float] = None,
-    center_freq: Optional[float] = None,
-    iq_format: Optional[str] = "auto",
-):
-    """
-    Generates and returns Section 65B court-admissible human-readable plain text docket.
-    """
-    result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
-    file_path = UPLOAD_DIR / result["filename"]
-    txt_out = OUTPUT_DIR / f"{Path(result['filename']).stem}_Docket.txt"
-    generate_forensic_txt(result, str(file_path), str(txt_out))
-
-    return FileResponse(
-        str(txt_out),
-        media_type="text/plain; charset=utf-8",
-        filename=f"{Path(result['filename']).stem}_Docket.txt",
-    )
-
-
-@app.get("/api/report/{filename}/json")
-def get_json_report(
-    filename: str,
-    sample_rate: Optional[float] = None,
-    center_freq: Optional[float] = None,
-    iq_format: Optional[str] = "auto",
-):
-    """
-    Exports full structured analysis metrics as a downloadable JSON file.
-    Satisfies the 'CSV/JSON Data Export' requirement from the problem statement.
-    """
-    result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
-    json_out = OUTPUT_DIR / f"{Path(result['filename']).stem}_Analysis.json"
-    export_analysis_json(result, str(json_out))
-
-    return FileResponse(
-        str(json_out),
-        media_type="application/json",
-        filename=f"{Path(result['filename']).stem}_WaveScope_Analysis.json",
-    )
-
-
-@app.get("/api/report/{filename}/csv")
-def get_csv_report(
-    filename: str,
-    sample_rate: Optional[float] = None,
-    center_freq: Optional[float] = None,
-    iq_format: Optional[str] = "auto",
-):
-    """
-    Exports summary signal parameters as a structured CSV file.
-    Satisfies the 'CSV/JSON Data Export' requirement from the problem statement.
-    """
-    result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
-    csv_out = OUTPUT_DIR / f"{Path(result['filename']).stem}_Parameters.csv"
-    export_parameters_csv(result, result["filename"], str(csv_out))
-
-    return FileResponse(
-        str(csv_out),
-        media_type="text/csv",
-        filename=f"{Path(result['filename']).stem}_WaveScope_Parameters.csv",
+        str(out_path),
+        media_type=spec["media_type"],
+        filename=f"{stem}{spec['download']}",
     )

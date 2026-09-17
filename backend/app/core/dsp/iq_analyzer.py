@@ -17,6 +17,7 @@ from .demodulator import demodulate
 from .fec_identifier import identify_channel_code
 from .payload_analyzer import analyze_payload
 from .interleaver_detector import detect_interleaving
+from .apt import detect_analog_signature
 
 
 
@@ -92,6 +93,33 @@ def analyze_iq_signal(
         cums,
         snr_db=snr_metrics.get("snr_db"),
     )
+
+    # 6a. Degenerate-input guard: a capture carrying no energy at all (an
+    # all-zero file, or a constant stream) has no signal to classify. Its
+    # cumulants are identically zero and the classifier still produced a
+    # confident verdict - a real 4 KB all-zero .iq file was reported as
+    # "FM, confidence 0.88". Zero energy is the one case where the answer is
+    # certain, so state it instead of guessing from zeros.
+    if float(power_metrics["p_mean_linear"]) <= 0.0:
+        pred_mod_hoc = "NOISE"
+        hoc_conf = 1.0
+
+    # 6b. Analog-carrier identification (see apt.py).
+    # An analog downlink's kappa42 can land inside the 16-QAM window: this build
+    # reported "16-QAM, confidence 0.91" for a real NOAA APT capture while its
+    # own payload stage simultaneously reported no digital bits at all. The APT
+    # video line rate is EXACTLY 2.000 Hz, which random-data digital modulation
+    # cannot synthesize (measured separation: +47.5 dB on real APT versus
+    # <= +6.6 dB for every BPSK/QPSK/16-QAM and FM control), so it identifies
+    # the analog class instead of force-fitting a constellation.
+    analog_sig = detect_analog_signature(
+        corrected_iq,
+        sample_rate,
+        three_db_bw_hz=bw_3db.get("bw_3db_hz"),
+    )
+    if analog_sig.get("detected"):
+        pred_mod_hoc = "ANALOG-APT"
+        hoc_conf = float(analog_sig.get("confidence", 0.9))
 
     # 6b. Real Demodulation -> hard bits + soft LLRs for downstream FEC
     # Noise variance from SNR metrics for accurate LLR scaling.
@@ -174,12 +202,15 @@ def analyze_iq_signal(
             "duration_s": round(duration_s, 4),
             "captured_duration_s": round(total_captured / sample_rate, 4) if sample_rate else 0.0,
             "estimated_snr_db": snr_metrics["snr_db"],
+            "snr_measurable": snr_metrics.get("snr_measurable", True),
             "noise_floor_dbm_hz": snr_metrics["noise_floor_dbm_hz"],
             "occupied_bandwidth_hz": obw["obw_hz"],
             "peak_frequency_hz": round(center_freq_hz + spectral_metrics["peak_freq_hz"], 2),
             "cfo_hz": inst_params["cfo_hz"],
             "modulation_candidate": pred_mod_hoc,
             "confidence": hoc_conf,
+            "analog_standard": analog_sig.get("standard") if analog_sig.get("detected") else None,
+            "analog_line_strength_db": analog_sig.get("line_strength_db") if analog_sig.get("detected") else None,
             "channel_coding": fec_result["identified_fec"],
             "coding_standard": fec_result["standard_name"],
             "coding_confidence": fec_result["confidence"],
@@ -201,6 +232,7 @@ def analyze_iq_signal(
             "f_high_hz": obw["f_high_hz"],
         },
         "cumulants": cums,
+        "analog_identification": analog_sig,
         "instantaneous": inst_params,
         "demodulation": demod_summary,
         "fec_identification": fec_result,

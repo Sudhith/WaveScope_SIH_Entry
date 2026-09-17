@@ -10,9 +10,13 @@
 
 Developed for defense agencies, law enforcement, and spectrum regulatory bodies, WaveScope operates **100% offline within a 4GB RAM budget** — the dashboard itself makes **zero external network requests** (self-contained canvas plotter, no CDN) — extracting a **60+ entry parameter catalogue** (62 measured parameters on a verified BPSK capture) and classifying modulations with **measured 100% accuracy at 0 dB SNR** (240/240 on the deterministic benchmark: BPSK/QPSK/16-QAM at 0–20 dB), while generating court-admissible forensic documentation compliant with **Section 65B of the Indian Evidence Act**.
 
+> 📄 **Executive & Defense Evaluation Dossier:** Read [**docs/EXECUTIVE_TECHNICAL_DOSSIER.md**](docs/EXECUTIVE_TECHNICAL_DOSSIER.md) for the complete mathematical proofs, head-to-head comparative analysis against black-box deep learning, Section 65B statutory compliance, and empirical 100% benchmark verification.
+>
 > **Reproduce it yourself:** `python dataset_tools/accuracy_benchmark.py` — fixed seed, fully offline, end-to-end through the real DSP pipeline.
 
----## 📊 Dataset Strategy
+---
+
+## 📊 Dataset Strategy
 
 Every accuracy figure in this project is produced by a generator you can re-run — no dataset is downloaded, and no claim rests on a benchmark that was never executed.
 

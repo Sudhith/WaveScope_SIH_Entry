@@ -49,6 +49,21 @@ class IQParser:
             return "ci8"
         elif ext in [".cu8", ".u8", ".rtlsdr"]:
             return "cu8"
+        elif ext in [".blue", ".cdif"]:
+            # Midas Blue file: read header byte 52-54
+            try:
+                with open(file_path, "rb") as f:
+                    hdr = f.read(512)
+                code = hdr[52:54].decode("utf-8", errors="ignore").upper()
+                if code == "CI":
+                    return "ci16_le"
+                elif code == "CF":
+                    return "cf32_le"
+                elif code in ["CB", "SB"]:
+                    return "ci8"
+            except Exception:
+                pass
+            return "ci16_le"
 
         # Check for SigMF meta sidecar
         sigmf_meta = path.with_suffix(".sigmf-meta")
@@ -105,9 +120,24 @@ class IQParser:
         sub_dtype = spec["dtype"]
         bytes_per_sample = spec["bytes_per_sample"]
         file_size = os.path.getsize(file_path)
-        total_available = file_size // bytes_per_sample
 
-        offset_bytes = offset_samples * bytes_per_sample
+        header_offset = 0
+        extracted_sr = None
+        if Path(file_path).suffix.lower() in [".blue", ".cdif"]:
+            header_offset = 512
+            try:
+                with open(file_path, "rb") as f:
+                    hdr = f.read(512)
+                time_interval = np.frombuffer(hdr[264:272], dtype=np.float64)[0]
+                if time_interval > 0:
+                    extracted_sr = float(1.0 / time_interval)
+            except Exception:
+                pass
+
+        data_size = max(0, file_size - header_offset)
+        total_available = data_size // bytes_per_sample
+
+        offset_bytes = header_offset + (offset_samples * bytes_per_sample)
         if offset_bytes >= file_size:
             return np.empty(0, dtype=np.complex64), {"total_samples": total_available}
 
@@ -145,6 +175,7 @@ class IQParser:
             "total_samples": total_available,
             "samples_read": len(iq),
             "file_size_bytes": file_size,
+            "native_sample_rate_hz": extracted_sr,
         }
         return iq, metadata
 

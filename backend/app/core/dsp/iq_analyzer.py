@@ -48,6 +48,14 @@ def analyze_iq_signal(
     obw = calculate_occupied_bandwidth(freqs_shifted, psd_linear, power_fraction=0.99)
     bw_3db = calculate_ndb_bandwidth(freqs_shifted, psd_db, drop_db=3.0)
 
+    # ADC Saturation & Front-End Overdrive Detection (PySDR recommendation)
+    # Detects if receiver ADC saturated/clipped, causing false spectral sidelobes
+    clip_thresh = 0.985
+    clipped_count = int(np.sum((np.abs(np.real(iq_samples)) >= clip_thresh) | 
+                               (np.abs(np.imag(iq_samples)) >= clip_thresh)))
+    saturation_pct = round(float(clipped_count / n_samples * 100.0), 2)
+    is_saturated = saturation_pct >= 0.5
+
     # 5. Instantaneous Parameters & CFO
     inst_params = extract_instantaneous_parameters(iq_samples, sample_rate)
     cfo = inst_params.get("cfo_hz", 0.0)
@@ -173,6 +181,8 @@ def analyze_iq_signal(
             "detected_message": payload_result["detected_message"],
             "payload_assessment": payload_result["entropy_assessment"],
             "shannon_entropy": payload_result["shannon_entropy"],
+            "adc_saturation_detected": is_saturated,
+            "saturation_percentage": saturation_pct,
             "evm_pct": round(evm_pct, 2) if evm_pct is not None else None,
             "evm_db": round(evm_db, 2) if evm_db is not None else None,
         },

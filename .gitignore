@@ -61,6 +61,8 @@ venv.bak/
 # Project Generated
 uploads/
 reports_output/
+scratch_*
+*_Docket.txt
 *.iq
 *.wav
 *.bin

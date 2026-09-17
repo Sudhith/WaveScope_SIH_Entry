@@ -44,7 +44,7 @@ def goertzel_magnitude(samples: np.ndarray, target_freq: float, sample_rate: flo
     return float(power / (n * n / 4.0))
 
 
-def decode_dtmf_frame(frame: np.ndarray, sample_rate: float, threshold: float = 1e-4) -> Optional[Dict[str, Any]]:
+def decode_dtmf_frame(frame: np.ndarray, sample_rate: float, threshold: float = 1e-2) -> Optional[Dict[str, Any]]:
     """
     Detects single DTMF digit within a frame and verifies ITU-T Q.23 twist parameters.
     """
@@ -63,7 +63,7 @@ def decode_dtmf_frame(frame: np.ndarray, sample_rate: float, threshold: float = 
     # Twist in dB = 10 * log10(P_col / P_row)
     # ITU-T Q.23 standard limits: -8 dB (reverse twist) to +4 dB (forward twist)
     twist_db = 10.0 * np.log10(p_col / (p_row + 1e-12))
-    if not (-8.0 <= twist_db <= 6.0):
+    if not (-8.0 <= twist_db <= 4.0):
         return None
 
     digit = DTMF_MATRIX.get((best_row, best_col))

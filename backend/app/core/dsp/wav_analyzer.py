@@ -11,6 +11,7 @@ from ..parsers.wav_parser import WAVParser
 from .spectral import compute_power_metrics, compute_welch_psd, compute_spectrogram
 from .bandwidth import calculate_occupied_bandwidth, calculate_ndb_bandwidth
 from .instantaneous import extract_instantaneous_parameters
+from .noise import estimate_noise_floor_min_stats, calculate_snr
 from .dtmf import detect_dtmf_sequence
 from .ctcss import detect_ctcss_tone
 from .iq_analyzer import analyze_iq_signal
@@ -75,6 +76,10 @@ def analyze_wav_signal(
     # CTCSS subaudible squelch tone detection (<300 Hz)
     ctcss = detect_ctcss_tone(mono_data, float(sample_rate))
 
+    # Noise Floor & SNR estimation from audio PSD
+    noise_floor_db = estimate_noise_floor_min_stats(psd_db)
+    snr_metrics = calculate_snr(psd_linear, freqs, noise_floor_db)
+
     # Zero Crossing Rate (Voice Activity Indicator)
     zero_crossings = np.sum(np.diff(np.sign(mono_data) != 0))
     zcr = float(zero_crossings / (n_samples + 1e-12))
@@ -89,6 +94,11 @@ def analyze_wav_signal(
             "bits_per_sample": meta["bits_per_sample"],
             "peak_freq_hz": spec_metrics["peak_freq_hz"],
             "occupied_bandwidth_hz": obw["obw_hz"],
+            "modulation_candidate": "AUDIO/VOICE",
+            "confidence": 1.0,
+            "estimated_snr_db": snr_metrics["snr_db"],
+            "noise_floor_dbm_hz": snr_metrics["noise_floor_dbm_hz"],
+            "cfo_hz": 0.0,
             "detected_dtmf": dtmf_digits_str if dtmf_digits_str else "None",
             "detected_ctcss_tone": f"{ctcss['tone_hz']} Hz" if ctcss.get("detected") else "None",
             "zero_crossing_rate": round(zcr, 4),

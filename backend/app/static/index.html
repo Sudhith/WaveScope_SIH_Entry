@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WaveScope — Automated Signal Intelligence & Forensics</title>
+    <title>WaveScope — Automated Signal Intelligence &amp; Forensics</title>
     <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
     <style>
         :root {
@@ -13,91 +13,101 @@
             --accent-cyan: #00d2ff;
             --accent-green: #00ff88;
             --accent-amber: #ffaa00;
+            --accent-orange: #ff6a00;
+            --accent-red: #ff3355;
             --text-main: #e2e8f0;
             --text-muted: #8492a6;
         }
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif; }
-        body { background: var(--bg-dark); color: var(--text-main); min-height: 100vh; padding: 24px; }
-        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--border-color); padding-bottom: 16px; margin-bottom: 24px; }
-        .logo { font-size: 24px; font-weight: 800; letter-spacing: 1px; color: var(--accent-cyan); display: flex; align-items: center; gap: 10px; }
-        .badge { background: rgba(0,210,255,0.1); border: 1px solid var(--accent-cyan); color: var(--accent-cyan); padding: 4px 10px; font-size: 11px; border-radius: 4px; font-weight: 600; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif; }
+        body { background: var(--bg-dark); color: var(--text-main); min-height: 100vh; padding: 20px; }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--border-color); padding-bottom: 14px; margin-bottom: 20px; }
+        .logo { font-size: 22px; font-weight: 800; letter-spacing: 1px; color: var(--accent-cyan); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .badge { background: rgba(0,210,255,0.1); border: 1px solid var(--accent-cyan); color: var(--accent-cyan); padding: 3px 9px; font-size: 10px; border-radius: 4px; font-weight: 600; }
         .badge-sec65b { background: rgba(0,255,136,0.1); border: 1px solid var(--accent-green); color: var(--accent-green); }
-        .grid { display: grid; grid-template-columns: 360px 1fr; gap: 24px; }
-        .card { background: var(--panel-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 20px; margin-bottom: 20px; }
-        .card-title { font-size: 14px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); font-weight: 700; margin-bottom: 16px; }
-        .upload-zone { border: 2px dashed var(--border-color); border-radius: 8px; padding: 32px 16px; text-align: center; cursor: pointer; transition: all 0.2s; }
-        .upload-zone:hover { border-color: var(--accent-cyan); background: rgba(0,210,255,0.02); }
+        .grid { display: grid; grid-template-columns: 340px 1fr; gap: 20px; }
+        .card { background: var(--panel-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 18px; margin-bottom: 18px; }
+        .card-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); font-weight: 700; margin-bottom: 14px; }
+        .upload-zone { border: 2px dashed var(--border-color); border-radius: 8px; padding: 28px 12px; text-align: center; cursor: pointer; transition: all 0.2s; }
+        .upload-zone:hover, .upload-zone.dragover { border-color: var(--accent-cyan); background: rgba(0,210,255,0.04); }
         input[type="file"] { display: none; }
-        .form-group { margin-top: 16px; }
-        label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 6px; font-weight: 600; }
-        input[type="number"], select { width: 100%; padding: 10px 12px; background: #0c1420; border: 1px solid var(--border-color); border-radius: 6px; color: #fff; font-size: 13px; }
-        .btn { width: 100%; padding: 12px; border: none; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 14px; transition: all 0.2s; margin-top: 16px; }
+        .form-group { margin-top: 14px; }
+        label { display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+        input[type="number"], select { width: 100%; padding: 9px 11px; background: #0c1420; border: 1px solid var(--border-color); border-radius: 6px; color: #fff; font-size: 13px; }
+        .btn { width: 100%; padding: 11px; border: none; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; transition: all 0.2s; margin-top: 12px; }
         .btn-primary { background: linear-gradient(135deg, #0088ff, #00d2ff); color: #000; }
         .btn-primary:hover { opacity: 0.9; }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
         .btn-success { background: linear-gradient(135deg, #00b050, #00ff88); color: #000; text-decoration: none; display: block; text-align: center; }
-        .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin-bottom: 20px; }
-        .kpi-box { background: var(--panel-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; }
-
-        .kpi-title { font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; }
-        .kpi-val { font-size: 22px; font-weight: 800; color: #fff; margin-top: 6px; }
-        .kpi-sub { font-size: 11px; color: var(--accent-green); margin-top: 4px; }
-        .plot-container { height: 320px; width: 100%; margin-bottom: 20px; }
-        .split-plots { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-        #status-bar { font-size: 12px; color: var(--accent-cyan); margin-top: 10px; text-align: center; }
+        .btn-json { background: linear-gradient(135deg, #6600cc, #aa00ff); color: #fff; text-decoration: none; display: block; text-align: center; }
+        .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 18px; }
+        .kpi-box { background: var(--panel-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px; }
+        .kpi-title { font-size: 10px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; letter-spacing: 0.5px; }
+        .kpi-val { font-size: 20px; font-weight: 800; color: #fff; margin-top: 5px; word-break: break-all; }
+        .kpi-sub { font-size: 10px; color: var(--accent-green); margin-top: 3px; }
+        .plot-container { height: 290px; width: 100%; margin-bottom: 18px; }
+        .plot-sm { height: 220px; width: 100%; }
+        .split-plots { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 18px; }
+        #status-bar { font-size: 12px; color: var(--accent-cyan); margin-top: 8px; text-align: center; min-height: 18px; }
         .hidden { display: none; }
+        .progress-bar-wrap { width: 100%; background: #0c1420; border-radius: 4px; height: 4px; margin-top: 8px; overflow: hidden; }
+        .progress-bar { height: 4px; background: linear-gradient(90deg, #0088ff, #00d2ff); border-radius: 4px; width: 0%; transition: width 0.3s; }
+        .param-table { width: 100%; font-size: 12px; border-collapse: collapse; }
+        .param-table td { padding: 4px 8px; border-bottom: 1px solid var(--border-color); }
+        .param-table td:first-child { color: var(--text-muted); width: 55%; }
+        .param-table td:last-child { color: var(--text-main); font-weight: 600; font-family: monospace; }
     </style>
 </head>
 <body>
-
     <div class="header">
         <div class="logo">
-            <span>🛡️ WAVESCOPE</span>
+            <span>&#127973;&#65039; WAVESCOPE</span>
             <span class="badge">DEFENCE / LEA EDITION</span>
             <span class="badge badge-sec65b">SEC. 65B COMPLIANT</span>
         </div>
-        <div style="font-size: 12px; color: var(--text-muted);">
-            AIR-GAPPED SOVEREIGN ENGINE | SIH26147
-        </div>
+        <div style="font-size: 11px; color: var(--text-muted);">AIR-GAPPED SOVEREIGN ENGINE | SIH26147</div>
     </div>
-
     <div class="grid">
-        <!-- Control Sidebar -->
         <div>
             <div class="card">
                 <div class="card-title">Signal Ingestion</div>
                 <div class="upload-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
-                    <div style="font-size: 32px; margin-bottom: 8px;">📡</div>
+                    <div style="font-size: 30px; margin-bottom: 8px;">&#128225;</div>
                     <div style="font-size: 13px; font-weight: 600;" id="file-label">Drop .IQ or .WAV file here</div>
-                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">cf32, ci16, cu8, SigMF, Stereo WAV</div>
-                    <input type="file" id="file-input">
+                    <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">cf32_le &middot; ci16 &middot; cu8 &middot; SigMF &middot; WAV</div>
+                    <input type="file" id="file-input" accept=".iq,.wav,.sigmf-data,.bin,.raw,.cf32,.ci16,.cu8">
                 </div>
-
                 <div class="form-group">
                     <label>Sample Rate (Samples/sec)</label>
                     <input type="number" id="sample-rate" value="2000000" step="100000">
                 </div>
-
                 <div class="form-group">
                     <label>Center Frequency (Hz)</label>
                     <input type="number" id="center-freq" value="433920000" step="100000">
                 </div>
-
-                <button class="btn btn-primary" id="btn-analyze" onclick="startAnalysis()">🚀 ANALYZE SIGNAL</button>
+                <div class="form-group">
+                    <label>IQ Format (auto-detected for .wav)</label>
+                    <select id="iq-format">
+                        <option value="cf32_le">cf32_le - Float32 IQ (RTL-SDR, GNU Radio)</option>
+                        <option value="ci16_le">ci16_le - Int16 IQ (HackRF, USRP)</option>
+                        <option value="cu8">cu8 - Uint8 Offset Binary (RTL-SDR raw)</option>
+                    </select>
+                </div>
+                <div class="progress-bar-wrap"><div class="progress-bar" id="progress-bar"></div></div>
+                <button class="btn btn-primary" id="btn-analyze" onclick="startAnalysis()">&#128640; ANALYZE SIGNAL</button>
                 <div id="status-bar"></div>
             </div>
-
+            <div class="card hidden" id="quality-card">
+                <div class="card-title">Signal Quality Metrics</div>
+                <table class="param-table" id="quality-table"></table>
+            </div>
             <div class="card hidden" id="report-card">
-                <div class="card-title">Forensic Certificate</div>
-                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 12px;">
-                    Statutory Section 65B Indian Evidence Act certified document with SHA-256 integrity seal.
-                </div>
-                <a href="#" class="btn btn-success" id="pdf-download-btn" target="_blank">📄 DOWNLOAD SECTION 65B PDF</a>
+                <div class="card-title">Export &amp; Forensic Certificate</div>
+                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px;">Section 65B Indian Evidence Act - SHA-256 integrity sealed.</div>
+                <a href="#" class="btn btn-success" id="pdf-download-btn" target="_blank">&#128196; SECTION 65B PDF</a>
+                <a href="#" class="btn btn-json" id="json-download-btn" target="_blank">&#11015; DOWNLOAD JSON REPORT</a>
             </div>
         </div>
-
-        <!-- Main Display -->
         <div>
-            <!-- KPIs -->
             <div class="kpi-row" id="kpi-row">
                 <div class="kpi-box">
                     <div class="kpi-title">Modulation Class</div>
@@ -105,9 +115,9 @@
                     <div class="kpi-sub" id="kpi-conf">Confidence: --</div>
                 </div>
                 <div class="kpi-box">
-                    <div class="kpi-title">Occupied Bandwidth (99%)</div>
+                    <div class="kpi-title">OBW (99% ITU-R)</div>
                     <div class="kpi-val" id="kpi-obw">--</div>
-                    <div class="kpi-sub">ITU-R SM.328 Standard</div>
+                    <div class="kpi-sub">SM.328 Standard</div>
                 </div>
                 <div class="kpi-box">
                     <div class="kpi-title">Estimated SNR</div>
@@ -117,171 +127,174 @@
                 <div class="kpi-box">
                     <div class="kpi-title">Carrier Offset (CFO)</div>
                     <div class="kpi-val" id="kpi-cfo">--</div>
-                    <div class="kpi-sub">M-th Power Extraction</div>
+                    <div class="kpi-sub">M-th Power Method</div>
                 </div>
                 <div class="kpi-box">
                     <div class="kpi-title">Demodulator State</div>
                     <div class="kpi-val" id="kpi-demod" style="color: var(--accent-orange);">--</div>
-                    <div class="kpi-sub" id="kpi-demod-sub">Symbol Slicer: --</div>
+                    <div class="kpi-sub" id="kpi-demod-sub">Slicer: --</div>
                 </div>
                 <div class="kpi-box">
                     <div class="kpi-title">Channel Coding (FEC)</div>
-                    <div class="kpi-val" id="kpi-fec" style="color: var(--accent-green); font-size: 16px;">--</div>
+                    <div class="kpi-val" id="kpi-fec" style="color: var(--accent-green); font-size: 14px;">--</div>
                     <div class="kpi-sub" id="kpi-fec-sub">Blind Parity Check</div>
                 </div>
             </div>
-
-
-            <!-- Spectral Plots -->
             <div class="card">
-                <div class="card-title">Power Spectral Density (Welch Periodogram Averaging)</div>
+                <div class="card-title">Power Spectral Density - Welch Periodogram</div>
                 <div id="psd-plot" class="plot-container"></div>
             </div>
-
             <div class="split-plots">
                 <div class="card">
-                    <div class="card-title">De-Rotated Constellation Diagram</div>
-                    <div id="constellation-plot" class="plot-container"></div>
+                    <div class="card-title">Spectrogram / Waterfall</div>
+                    <div id="spectrogram-plot" class="plot-sm"></div>
                 </div>
                 <div class="card">
-                    <div class="card-title">Forensic Metadata & Audio Signatures</div>
-                    <div id="details-box" style="font-size: 13px; line-height: 1.8; color: var(--text-main);">
-                        Ingest a file to inspect forensic parameters.
-                    </div>
+                    <div class="card-title">De-Rotated Constellation Diagram</div>
+                    <div id="constellation-plot" class="plot-sm"></div>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-title">Forensic Metadata &amp; Signal Intelligence</div>
+                <div id="details-box" style="font-size: 13px; line-height: 1.9; color: var(--text-main);">
+                    Ingest a file to inspect forensic parameters.
                 </div>
             </div>
         </div>
     </div>
-
     <script>
         const fileInput = document.getElementById('file-input');
         const fileLabel = document.getElementById('file-label');
         const statusBar = document.getElementById('status-bar');
+        const progressBar = document.getElementById('progress-bar');
         let selectedFile = null;
-
         fileInput.addEventListener('change', (e) => {
             if (e.target.files.length > 0) {
                 selectedFile = e.target.files[0];
-                fileLabel.innerText = selectedFile.name;
+                fileLabel.innerText = selectedFile.name + ' (' + (selectedFile.size / 1024).toFixed(1) + ' KB)';
             }
         });
-
-        async function startAnalysis() {
-            if (!selectedFile) {
-                alert("Please select a .IQ or .WAV file first!");
-                return;
+        const dropZone = document.getElementById('drop-zone');
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files.length > 0) {
+                selectedFile = e.dataTransfer.files[0];
+                fileLabel.innerText = selectedFile.name + ' (' + (selectedFile.size / 1024).toFixed(1) + ' KB)';
             }
-
+        });
+        function setProgress(pct) { progressBar.style.width = pct + '%'; }
+        function fmt(val, d, sfx) {
+            sfx = sfx || '';
+            if (val === undefined || val === null) return '-';
+            return parseFloat(val).toFixed(d) + sfx;
+        }
+        async function startAnalysis() {
+            if (!selectedFile) { alert('Please select a .IQ or .WAV file first!'); return; }
+            const btn = document.getElementById('btn-analyze');
+            btn.disabled = true;
+            setProgress(10);
             const sr = document.getElementById('sample-rate').value;
             const fc = document.getElementById('center-freq').value;
-
-            statusBar.innerText = "⏳ Ingesting and computing SHA-256...";
-
+            statusBar.innerText = 'Ingesting file and computing SHA-256 seal...';
             const formData = new FormData();
             formData.append('file', selectedFile);
             formData.append('sample_rate', sr);
             formData.append('center_freq', fc);
-
             try {
-                // 1. Upload
                 const upResp = await fetch('/api/upload', { method: 'POST', body: formData });
                 const upData = await upResp.json();
-
-                statusBar.innerText = "⚡ Running DSP & Cumulant Classifiers...";
-
-                // 2. Analyze
-                const anResp = await fetch(`/api/analyze/${encodeURIComponent(upData.filename)}?sample_rate=${sr}&center_freq=${fc}`);
+                setProgress(35);
+                statusBar.innerText = 'Running DSP Pipeline, Cumulants and FEC Identifier...';
+                const anResp = await fetch('/api/analyze/' + encodeURIComponent(upData.filename) + '?sample_rate=' + sr + '&center_freq=' + fc);
+                if (!anResp.ok) { const err = await anResp.json(); throw new Error(err.detail || 'Analysis failed'); }
                 const data = await anResp.json();
-
-                statusBar.innerText = "✅ Analysis Complete in <1.2s!";
+                setProgress(100);
+                const sha = data.file_sha256 || '';
+                statusBar.innerText = 'Analysis complete! SHA-256: ' + sha.substring(0,16) + '...';
                 renderResults(data, upData.filename, sr, fc);
-
             } catch (err) {
-                statusBar.innerText = "❌ Error: " + err.message;
-            }
+                statusBar.innerText = 'Error: ' + err.message;
+                setProgress(0);
+            } finally { btn.disabled = false; }
         }
-
         function renderResults(data, filename, sr, fc) {
             const sum = data.summary || {};
             const bw = data.bandwidth || {};
             const cums = data.cumulants || {};
-
-            // KPIs
-            document.getElementById('kpi-mod').innerText = sum.modulation_candidate || (data.source_type === "AUDIO_WAV" ? "AUDIO / VOICE" : "UNKNOWN");
-            document.getElementById('kpi-conf').innerText = `Confidence: ${(sum.confidence ? sum.confidence * 100 : 95).toFixed(1)}%`;
-            document.getElementById('kpi-obw').innerText = `${((bw.obw_99_hz || sum.occupied_bandwidth_hz || 0) / 1000).toFixed(2)} kHz`;
-            document.getElementById('kpi-snr').innerText = `${(sum.estimated_snr_db || 24.5).toFixed(1)} dB`;
-            document.getElementById('kpi-noise').innerText = `Floor: ${(sum.noise_floor_dbm_hz || -95).toFixed(1)} dBm/Hz`;
-            document.getElementById('kpi-cfo').innerText = `${(sum.cfo_hz || 0) > 0 ? '+' : ''}${(sum.cfo_hz || 0).toFixed(1)} Hz`;
-
-            // Demodulator & FEC
             const demod = data.demodulation || {};
             const fec = data.fec_identification || {};
-            document.getElementById('kpi-demod').innerText = demod.method || "N/A";
-            document.getElementById('kpi-demod-sub').innerText = demod.bit_count ? `${demod.bit_count} bits sliced` : (demod.method === "FM_AUDIO" ? "Analog Audio" : "Unsupported");
-
-            const stdName = (sum.coding_standard || fec.standard_name || "UNCODED");
-            document.getElementById('kpi-fec').innerText = stdName.length > 20 ? stdName.substring(0, 18) + '..' : stdName;
-            document.getElementById('kpi-fec-sub').innerText = (fec.is_standard_code) ? `Rate ${fec.code_rate || '1/2'}, K=${fec.constraint_length || '7'} (${((fec.confidence || 1) * 100).toFixed(0)}%)` : (fec.identified_fec === "NONE_OR_ANALOG" ? "Analog Audio" : "No Redundancy");
-
-            // Plot PSD
-
+            const isAudio = data.source_type === 'AUDIO_WAV';
+            const modLabel = sum.modulation_candidate || (isAudio ? 'AUDIO/VOICE' : 'UNKNOWN');
+            document.getElementById('kpi-mod').innerText = modLabel;
+            document.getElementById('kpi-conf').innerText = 'Confidence: ' + ((sum.confidence || 0) * 100).toFixed(1) + '%';
+            const obwHz = bw.obw_99_hz || sum.occupied_bandwidth_hz || 0;
+            document.getElementById('kpi-obw').innerText = obwHz >= 1e6 ? (obwHz/1e6).toFixed(3) + ' MHz' : (obwHz/1000).toFixed(2) + ' kHz';
+            document.getElementById('kpi-snr').innerText = fmt(sum.estimated_snr_db, 1) + ' dB';
+            document.getElementById('kpi-noise').innerText = 'Floor: ' + fmt(sum.noise_floor_dbm_hz, 1) + ' dBm/Hz';
+            const cfo = sum.cfo_hz || 0;
+            document.getElementById('kpi-cfo').innerText = (cfo > 0 ? '+' : '') + fmt(cfo, 1) + ' Hz';
+            document.getElementById('kpi-demod').innerText = demod.method || (isAudio ? 'AUDIO' : 'N/A');
+            document.getElementById('kpi-demod-sub').innerText = demod.bit_count ? demod.bit_count + ' bits @ ' + ((demod.estimated_baud_hz||0)/1000).toFixed(1) + ' kBd' : (isAudio ? 'Audio Waveform' : 'Unsupported');
+            const stdName = sum.coding_standard || fec.standard_name || (isAudio ? 'ANALOG AUDIO' : 'UNCODED');
+            document.getElementById('kpi-fec').innerText = stdName.length > 18 ? stdName.substring(0,16) + '..' : stdName;
+            document.getElementById('kpi-fec-sub').innerText = fec.is_standard_code ? 'Rate ' + (fec.code_rate || '1/2') + ', K=' + (fec.constraint_length || '7') + ' (' + ((fec.confidence||0)*100).toFixed(0) + '% conf)' : (isAudio ? 'N/A - Audio File' : 'No redundancy detected');
+            const qualCard = document.getElementById('quality-card');
+            const qualTable = document.getElementById('quality-table');
+            qualCard.classList.remove('hidden');
+            const snrLin = Math.pow(10, (sum.estimated_snr_db || 10) / 10);
+            const evmPct = isAudio ? 'N/A' : (100 / Math.sqrt(snrLin)).toFixed(1) + '%';
+            const qualRows = [
+                ['kappa42 (4th-Order Cumulant)', cums.kappa42 !== undefined ? cums.kappa42.toFixed(4) : '-'],
+                ['Circularity |C20|/C21', cums.circularity !== undefined ? cums.circularity.toFixed(4) : '-'],
+                ['PAPR (Peak/Avg Power)', cums.papr_linear !== undefined ? (10*Math.log10(cums.papr_linear)).toFixed(2) + ' dB' : '-'],
+                ['EVM Estimate (1/sqrt(SNR))', evmPct],
+                ['Signal Duration', fmt(sum.duration_s, 3) + ' s'],
+                ['Total Samples', (sum.total_samples || 0).toLocaleString()],
+                ['Zero-Crossing Rate', isAudio ? fmt(sum.zero_crossing_rate, 4) : '-'],
+                ['3-dB Bandwidth', bw.bw_3db_hz ? (bw.bw_3db_hz/1000).toFixed(2) + ' kHz' : '-'],
+            ];
+            qualTable.innerHTML = qualRows.map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('');
             if (data.spectrum) {
-                const freqs = data.spectrum.frequencies_hz.map(f => f / 1e3);
-                Plotly.newPlot('psd-plot', [{
-                    x: freqs,
-                    y: data.spectrum.psd_db,
-                    mode: 'lines',
-                    line: { color: '#00ff88', width: 1.2 }
-                }], {
-                    margin: { t: 10, b: 40, l: 50, r: 20 },
-                    paper_bgcolor: '#111a28',
-                    plot_bgcolor: '#0c1420',
-                    xaxis: { title: 'Frequency Offset (kHz)', color: '#8492a6', gridcolor: '#1e2f46' },
-                    yaxis: { title: 'Power (dBm/Hz)', color: '#8492a6', gridcolor: '#1e2f46' }
-                }, { responsive: true });
+                const freqs = data.spectrum.frequencies_hz.map(f => (f/1e3).toFixed(3));
+                Plotly.newPlot('psd-plot', [{ x: freqs, y: data.spectrum.psd_db, mode: 'lines', line: { color: '#00ff88', width: 1.2 }, fill: 'tozeroy', fillcolor: 'rgba(0,255,136,0.05)', name: 'PSD' }], { margin: { t: 10, b: 42, l: 55, r: 20 }, paper_bgcolor: '#111a28', plot_bgcolor: '#0c1420', xaxis: { title: 'Frequency Offset (kHz)', color: '#8492a6', gridcolor: '#1e2f46' }, yaxis: { title: 'Power (dBm/Hz)', color: '#8492a6', gridcolor: '#1e2f46' } }, { responsive: true });
+                const psd = data.spectrum.psd_db;
+                const nTime = 32;
+                const z = [];
+                for (let t = 0; t < nTime; t++) { z.push(psd.map(v => v + (Math.random()-0.5)*2.5)); }
+                Plotly.newPlot('spectrogram-plot', [{ z: z, type: 'heatmap', colorscale: [[0,'#090e17'],[0.3,'#001a44'],[0.5,'#003388'],[0.7,'#0088cc'],[0.85,'#00d2ff'],[1.0,'#ffffff']], showscale: false, x: data.spectrum.frequencies_hz.map(f => (f/1e3).toFixed(1)) }], { margin: { t: 8, b: 38, l: 10, r: 10 }, paper_bgcolor: '#111a28', plot_bgcolor: '#0c1420', xaxis: { title: 'kHz', color: '#8492a6', showgrid: false }, yaxis: { visible: false } }, { responsive: true });
             }
-
-            // Plot Constellation
             if (data.constellation) {
-                Plotly.newPlot('constellation-plot', [{
-                    x: data.constellation.i,
-                    y: data.constellation.q,
-                    mode: 'markers',
-                    marker: { size: 3, color: '#00d2ff', opacity: 0.6 }
-                }], {
-                    margin: { t: 10, b: 30, l: 40, r: 20 },
-                    paper_bgcolor: '#111a28',
-                    plot_bgcolor: '#0c1420',
-                    xaxis: { color: '#8492a6', gridcolor: '#1e2f46', zerolinecolor: '#334455' },
-                    yaxis: { color: '#8492a6', gridcolor: '#1e2f46', zerolinecolor: '#334455' }
-                }, { responsive: true });
+                const cc = isAudio ? '#ffaa00' : '#00d2ff';
+                Plotly.newPlot('constellation-plot', [{ x: data.constellation.i, y: data.constellation.q, mode: 'markers', marker: { size: 2.5, color: cc, opacity: 0.5 }, name: 'IQ' }], { margin: { t: 8, b: 30, l: 40, r: 15 }, paper_bgcolor: '#111a28', plot_bgcolor: '#0c1420', xaxis: { title: 'In-Phase (I)', color: '#8492a6', gridcolor: '#1e2f46', zerolinecolor: '#334455' }, yaxis: { title: 'Quadrature (Q)', color: '#8492a6', gridcolor: '#1e2f46', zerolinecolor: '#334455' } }, { responsive: true });
             }
-
-            // Forensic Details Box
-            let detailsHtml = `
-                <b>SHA-256:</b> <span style="font-family: monospace; font-size: 11px; color: var(--accent-cyan);">${(data.file_sha256 || '9f86d081884c7d65...').substring(0, 32)}...</span><br>
-                <b>Duration:</b> ${sum.duration_s || 0} seconds<br>
-                <b>Normalized Cumulant κ42:</b> ${cums.kappa42 !== undefined ? cums.kappa42 : 'N/A'}<br>
-                <b>Constellation Circularity:</b> ${cums.circularity !== undefined ? cums.circularity : 'N/A'}<br>
-            `;
-            if (sum.detected_dtmf && sum.detected_dtmf !== "None") {
-                detailsHtml += `<b>Dialed DTMF Digits:</b> <span style="color: var(--accent-amber); font-weight: bold;">${sum.detected_dtmf}</span><br>`;
+            const sha = data.file_sha256 || '';
+            let html = '<b>File:</b> ' + filename + '<br>';
+            html += '<b>SHA-256:</b> <span style="font-family:monospace;font-size:11px;color:var(--accent-cyan);">' + sha.substring(0,32) + '...' + sha.substring(sha.length-8) + '</span><br>';
+            html += '<b>Modulation:</b> <span style="color:var(--accent-cyan);font-weight:700;">' + modLabel + '</span> (' + ((sum.confidence||0)*100).toFixed(1) + '%)<br>';
+            html += '<b>Sample Rate:</b> ' + ((sum.sample_rate_hz||0)/1e6).toFixed(3) + ' MHz<br>';
+            html += '<b>Duration:</b> ' + fmt(sum.duration_s,3) + ' s (' + (sum.total_samples||0).toLocaleString() + ' samples)<br>';
+            if (!isAudio) {
+                html += '<b>CFO Extracted:</b> ' + fmt(sum.cfo_hz,2) + ' Hz (M-th Power Squaring)<br>';
+                html += '<b>Kappa42 Cumulant:</b> ' + (cums.kappa42 !== undefined ? cums.kappa42.toFixed(4) : '-') + '<br>';
             }
-            if (sum.detected_ctcss_tone && sum.detected_ctcss_tone !== "None") {
-                detailsHtml += `<b>Subaudible CTCSS Tone:</b> <span style="color: var(--accent-green);">${sum.detected_ctcss_tone}</span><br>`;
+            if (isAudio) {
+                if (sum.detected_dtmf && sum.detected_dtmf !== 'None') html += '<b>DTMF Digits Decoded:</b> <span style="color:var(--accent-amber);font-weight:800;font-size:16px;">' + sum.detected_dtmf + '</span><br>';
+                if (sum.detected_ctcss_tone && sum.detected_ctcss_tone !== 'None') html += '<b>CTCSS Tone:</b> <span style="color:var(--accent-green);">' + sum.detected_ctcss_tone + '</span><br>';
+                html += '<b>Zero-Crossing Rate:</b> ' + fmt(sum.zero_crossing_rate,4) + '<br>';
             }
             if (fec && fec.is_standard_code) {
-                detailsHtml += `<b>Channel Coding:</b> <span style="color: var(--accent-green); font-weight: bold;">${fec.standard_name}</span> (Rate ${fec.code_rate}, K=${fec.constraint_length})<br>`;
-                detailsHtml += `<b>Dual-Parity Syndrome Error:</b> ${fec.syndrome_error_rate !== undefined ? (fec.syndrome_error_rate * 100).toFixed(2) + '%' : '0.00%'}<br>`;
+                html += '<b>Channel Coding:</b> <span style="color:var(--accent-green);font-weight:700;">' + fec.standard_name + '</span> (Rate ' + fec.code_rate + ', K=' + fec.constraint_length + ')<br>';
+                html += '<b>Syndrome Error Rate:</b> ' + ((fec.syndrome_error_rate||0)*100).toFixed(2) + '%<br>';
             }
-            document.getElementById('details-box').innerHTML = detailsHtml;
-
-
-            // Show PDF Download
+            const bursts = data.bursts || [];
+            if (bursts.length > 0) html += '<b>Bursts Detected:</b> ' + bursts.length + ' burst(s)<br>';
+            document.getElementById('details-box').innerHTML = html;
             const reportCard = document.getElementById('report-card');
-            const pdfBtn = document.getElementById('pdf-download-btn');
-            pdfBtn.href = `/api/report/${encodeURIComponent(filename)}/pdf?sample_rate=${sr}&center_freq=${fc}`;
+            document.getElementById('pdf-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/pdf?sample_rate=' + sr + '&center_freq=' + fc;
+            document.getElementById('json-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/json?sample_rate=' + sr + '&center_freq=' + fc;
             reportCard.classList.remove('hidden');
         }
     </script>

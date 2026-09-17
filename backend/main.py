@@ -148,3 +148,34 @@ def get_pdf_report(filename: str, sample_rate: float = 2000000.0, center_freq: f
         media_type="application/pdf",
         filename=f"{Path(filename).stem}_Forensic_Report.pdf",
     )
+
+
+@app.get("/api/report/{filename}/json")
+def get_json_report(filename: str, sample_rate: float = 2000000.0, center_freq: float = 0.0):
+    """
+    Exports full structured analysis metrics as a downloadable JSON file.
+    Satisfies the 'CSV/JSON Data Export' requirement from the problem statement.
+    """
+    file_path = UPLOAD_DIR / filename
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    ext = file_path.suffix.lower()
+    if ext == ".wav":
+        result = analyze_wav_signal(str(file_path))
+    else:
+        iq_samples, meta = IQParser.read_samples(str(file_path), max_samples=200000)
+        result = analyze_iq_signal(iq_samples, sample_rate, center_freq)
+        result["file_metadata"] = meta
+
+    result["file_sha256"] = IQParser.compute_sha256(str(file_path))
+    result["filename"] = filename
+
+    json_out = OUTPUT_DIR / f"{Path(filename).stem}_Analysis.json"
+    export_analysis_json(result, str(json_out))
+
+    return FileResponse(
+        str(json_out),
+        media_type="application/json",
+        filename=f"{Path(filename).stem}_WaveScope_Analysis.json",
+    )

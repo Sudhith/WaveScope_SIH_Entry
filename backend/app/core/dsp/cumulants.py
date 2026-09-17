@@ -81,6 +81,17 @@ def compute_higher_order_cumulants(x: np.ndarray) -> Dict[str, Any]:
     }
 
 
+def compute_amplitude_cv_boundary(snr_db: Optional[float] = None) -> float:
+    """
+    Hemanth XPLORE Phase 2C: Exponential SNR-conditioned boundary for amplitude_cv.
+    boundary(SNR) = floor + amplitude * exp(-max(0, SNR) / scale)
+    Optimal frozen parameters: floor = 0.285, amplitude = 0.11, scale = 3.0 dB.
+    Separates constant-modulus PSK (CV below boundary) from multi-amplitude QAM (CV above boundary).
+    """
+    effective_snr = snr_db if snr_db is not None else 10.0
+    return float(0.285 + 0.11 * np.exp(-max(0.0, effective_snr) / 3.0))
+
+
 def classify_by_cumulants(
     cums: Dict[str, Any],
     snr_db: Optional[float] = None,
@@ -100,7 +111,7 @@ def classify_by_cumulants(
 
     # Multi-Carrier / FDM Transponder (e.g. UHF-FO, SATCOM transponder comb):
     # High PAPR (>= 13 dB), near-zero or positive kappa42, circularity near zero
-    if papr_db >= 13.0 and -0.4 <= k42 <= 1.0 and circ < 0.25:
+    if papr_db >= 13.0 and -0.30 <= k42 <= 0.40 and circ < 0.25:
         return "MULTI-CARRIER FDM", 0.85
 
     # SNR de-biasing factor for AWGN noise dilution (Swami & Mendel 1997)
@@ -111,10 +122,7 @@ def classify_by_cumulants(
         eff_k42 = k42 * min(4.0, snr_factor)
 
     # Hemanth XPLORE Phase 2C: Exponential SNR-conditioned boundary for amplitude_cv
-    # boundary(SNR) = floor + amplitude * exp(-max(0, SNR) / scale)
-    # Optimal frozen parameters: floor = 0.285, amplitude = 0.11, scale = 3.0 dB
-    effective_snr = snr_db if snr_db is not None else 10.0
-    cv_boundary = 0.285 + 0.11 * float(np.exp(-max(0.0, effective_snr) / 3.0))
+    cv_boundary = compute_amplitude_cv_boundary(snr_db)
 
     # BPSK: kappa42 ≈ -2.0, circularity ≈ 1.0 (or prominent squaring peak at 2*fc)
     if (eff_k42 < -1.4 or p2_ratio >= 4.5) and circ > 0.45:
@@ -126,14 +134,14 @@ def classify_by_cumulants(
 
     # QPSK / 4-QAM: kappa42 ≈ -1.0, circularity ≈ 0.0, single amplitude ring
     if (-1.35 <= eff_k42 <= -0.75 or (p4_ratio >= 4.5 and eff_k42 < -0.35)) and circ < 0.25:
-        if is_multi_amplitude and eff_k42 > -0.80:
+        if is_multi_amplitude and eff_k42 > -0.95:
             return "16-QAM", 0.88
         conf = min(0.95, max(0.65, 1.0 - abs(eff_k42 - (-1.0))))
         return "QPSK", conf
 
     # 16-QAM: kappa42 ≈ -0.68, circularity ≈ 0.0, multi-amplitude ring
     if (-0.85 <= eff_k42 <= -0.45 or (p4_ratio >= 4.0 and -0.65 <= eff_k42 <= -0.15)) and circ < 0.25:
-        if not is_multi_amplitude and eff_k42 < -0.72:
+        if not is_multi_amplitude and eff_k42 < -0.65:
             return "QPSK", 0.85
         conf = min(0.92, max(0.60, 1.0 - abs(eff_k42 - (-0.68))))
         return "16-QAM", conf

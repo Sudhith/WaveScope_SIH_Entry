@@ -108,7 +108,7 @@ def resolve_and_analyze(
 
     if ext in [".wav", ".wave"]:
         try:
-            result = analyze_wav_signal(str(file_path))
+            result = analyze_wav_signal(str(file_path), center_freq_hz=effective_fc)
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=f"Invalid or corrupt WAV file: {str(ve)}")
         except Exception as e:

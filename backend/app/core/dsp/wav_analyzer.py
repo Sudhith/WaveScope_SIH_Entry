@@ -21,6 +21,7 @@ def analyze_wav_signal(
     file_path: str,
     max_duration_s: Optional[float] = 30.0,
     fft_size: int = 1024,
+    center_freq_hz: Optional[float] = 0.0,
 ) -> Dict[str, Any]:
     """
     Master analyzer for .wav audio files.
@@ -36,7 +37,7 @@ def analyze_wav_signal(
         iq_result = analyze_iq_signal(
             iq_samples=iq_samples,
             sample_rate=float(sample_rate),
-            center_freq_hz=0.0,
+            center_freq_hz=float(center_freq_hz or 0.0),
             fft_size=fft_size,
         )
         iq_result["source_type"] = "SDR_IQ_STEREO_WAV"

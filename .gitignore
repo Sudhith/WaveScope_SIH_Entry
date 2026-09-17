@@ -70,8 +70,12 @@ scratch_*
 *.tar.gz
 *.pkl
 
-# IDEs
+# IDEs & Tools
 .vscode/
 .idea/
 *.swp
 *.swo
+.freebuff/
+
+# Heavy Test Archives (>50MB GitHub limit)
+docs/archive/apt TEST ZIP*

@@ -49,11 +49,16 @@ def analyze_iq_signal(
     bw_3db = calculate_ndb_bandwidth(freqs_shifted, psd_db, drop_db=3.0)
 
     # ADC Saturation & Front-End Overdrive Detection (PySDR recommendation)
-    # Detects if receiver ADC saturated/clipped, causing false spectral sidelobes
-    clip_thresh = 0.985
-    clipped_count = int(np.sum((np.abs(np.real(iq_samples)) >= clip_thresh) | 
-                               (np.abs(np.imag(iq_samples)) >= clip_thresh)))
-    saturation_pct = round(float(clipped_count / n_samples * 100.0), 2)
+    # Detects if receiver ADC saturated/clipped, causing false spectral sidelobes.
+    # Applies to fixed-point scaled ADCs where full scale is normalized to [-1.0, 1.0].
+    max_amp = float(np.max(np.abs(iq_samples)))
+    if max_amp <= 1.05:
+        clip_thresh = 0.985
+        clipped_count = int(np.sum((np.abs(np.real(iq_samples)) >= clip_thresh) | 
+                                   (np.abs(np.imag(iq_samples)) >= clip_thresh)))
+        saturation_pct = round(float(clipped_count / n_samples * 100.0), 2)
+    else:
+        saturation_pct = 0.0
     is_saturated = saturation_pct >= 0.5
 
     # 5. Instantaneous Parameters & CFO
@@ -66,7 +71,7 @@ def analyze_iq_signal(
 
     # 6. Higher-Order Cumulants & Deterministic AMC (on de-rotated signal)
     cums = compute_higher_order_cumulants(corrected_iq)
-    pred_mod_hoc, hoc_conf = classify_by_cumulants(cums)
+    pred_mod_hoc, hoc_conf = classify_by_cumulants(cums, snr_db=snr_metrics.get("snr_db"))
 
     # 6b. Real Demodulation -> hard bits + soft LLRs for downstream FEC
     # Noise variance from SNR metrics for accurate LLR scaling.

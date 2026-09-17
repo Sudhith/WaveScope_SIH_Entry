@@ -271,7 +271,8 @@
         });
 
         function setProgress(pct) { progressBar.style.width = pct + '%'; }
-        function fmt(v, d, sfx) { sfx = sfx||''; if(v===undefined||v===null) return '-'; return parseFloat(v).toFixed(d)+sfx; }
+        function formatNum(v, d, sfx) { sfx = sfx||''; if(v===undefined||v===null) return '-'; return parseFloat(v).toFixed(d)+sfx; }
+        function fmt(v, d, sfx) { return formatNum(v, d, sfx); }
 
         async function startAnalysis() {
             hideError();
@@ -341,7 +342,7 @@
             }
         }
 
-        function renderResults(data, filename, sr, fc, fmt) {
+        function renderResults(data, filename, sr, fc, iqFormatChoice) {
             const sum = data.summary || {};
             const bw = data.bandwidth || {};
             const cums = data.cumulants || {};
@@ -531,7 +532,7 @@
             const dlParams = new URLSearchParams();
             if (sr) dlParams.append('sample_rate', sr);
             if (fc) dlParams.append('center_freq', fc);
-            if (fmt) dlParams.append('iq_format', fmt);
+            if (iqFormatChoice) dlParams.append('iq_format', iqFormatChoice);
             const dlQs = '?' + dlParams.toString();
             document.getElementById('pdf-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/pdf' + dlQs;
             document.getElementById('json-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/json' + dlQs;

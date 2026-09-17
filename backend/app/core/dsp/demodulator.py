@@ -98,6 +98,46 @@ def _estimate_noise_variance(iq_samples: np.ndarray) -> float:
     return float(np.var(noise_samples))
 
 
+def mmse_equalize_t1(
+    symbols: np.ndarray,
+    noise_var: float,
+    num_taps: int = 5,
+) -> np.ndarray:
+    """
+    Hemanth XPLORE Phase 3D.3 Symbol-Spaced (T/1) Linear MMSE Equalizer.
+    Mitigates multipath Inter-Symbol Interference (ISI) without the catastrophic
+    106 dB noise amplification that occurs on oversampled (T/2) grids.
+    """
+    if len(symbols) < num_taps * 4:
+        return symbols
+
+    pwr = float(np.mean(np.abs(symbols) ** 2) + 1e-12)
+    s_norm = symbols / np.sqrt(pwr)
+    L = num_taps
+    center = L // 2
+    N = len(s_norm) - L + 1
+    if N <= L:
+        return symbols
+
+    X = np.empty((L, N), dtype=np.complex64)
+    for i in range(L):
+        X[i] = s_norm[i : i + N]
+
+    Rxx = (X @ np.conj(X).T) / N
+    reg = max(1e-4, float(noise_var / pwr))
+    Rxx += reg * np.eye(L, dtype=np.complex64)
+
+    r_xd = np.zeros(L, dtype=np.complex64)
+    r_xd[center] = 1.0
+
+    try:
+        w = np.linalg.solve(Rxx, r_xd)
+        eq_s = np.convolve(s_norm, w, mode="same")
+        return eq_s * np.sqrt(pwr)
+    except Exception:
+        return symbols
+
+
 def _slice_bpsk(
     corrected_iq: np.ndarray,
     sps: float,
@@ -113,6 +153,8 @@ def _slice_bpsk(
     indices = offset + np.arange(len(corrected_iq) // sps_int) * sps_int
     valid = indices[indices < len(corrected_iq)]
     sampled = corrected_iq[valid]
+    if len(sampled) >= 20:
+        sampled = mmse_equalize_t1(sampled, noise_var)
     real_part = np.real(sampled)
     hard_bits = (real_part > 0).astype(np.uint8)
     sigma2 = max(noise_var, 1e-9)
@@ -135,6 +177,8 @@ def _slice_qpsk(
     indices = offset + np.arange(len(corrected_iq) // sps_int) * sps_int
     valid = indices[indices < len(corrected_iq)]
     sampled = corrected_iq[valid]
+    if len(sampled) >= 20:
+        sampled = mmse_equalize_t1(sampled, noise_var)
     avg_pwr = np.mean(np.abs(sampled) ** 2) + 1e-12
     sampled_norm = sampled / np.sqrt(avg_pwr)
     i_part = np.real(sampled_norm)

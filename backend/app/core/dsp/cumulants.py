@@ -94,4 +94,9 @@ def classify_by_cumulants(cums: Dict[str, Any]) -> Tuple[str, float]:
     if abs(k42) < 0.2 and cums.get("papr_linear", 0.0) < 1.4:
         return "FM", 0.88
 
+    # Multi-Carrier / FDM Transponder (e.g. UHF-FO, SATCOM transponder comb):
+    # High PAPR (>= 13 dB), near-zero or positive kappa42 (Central Limit Theorem from carrier sum), circularity near zero
+    if cums.get("papr_db", 0.0) >= 13.0 and -0.4 <= k42 <= 1.0 and circ < 0.25:
+        return "MULTI-CARRIER FDM", 0.85
+
     return "UNKNOWN", 0.40

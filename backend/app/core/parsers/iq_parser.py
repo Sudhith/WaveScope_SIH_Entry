@@ -17,12 +17,73 @@ class IQParser:
     Forensic-grade, low-overhead IQ signal parser and streaming engine.
     """
 
+    ALLOWED_EXTENSIONS = {
+        ".iq", ".raw", ".bin", ".dat",
+        ".cf32", ".f32", ".fc32",
+        ".ci16", ".c16", ".sc16",
+        ".cu8", ".u8",
+        ".ci8", ".c8", ".sc8",
+        ".rtlsdr",
+        ".sigmf-data", ".sigmf",
+        ".blue", ".cdif",
+        ".wav", ".wave",
+    }
+
     FORMAT_SPECS = {
         "cf32_le": {"dtype": np.float32, "channels": 2, "bytes_per_sample": 8},
         "ci16_le": {"dtype": np.int16, "channels": 2, "bytes_per_sample": 4},
         "ci8": {"dtype": np.int8, "channels": 2, "bytes_per_sample": 2},
         "cu8": {"dtype": np.uint8, "channels": 2, "bytes_per_sample": 2},
     }
+
+    @staticmethod
+    def infer_filename_metadata(filename: str) -> Dict[str, Optional[float]]:
+        """
+        Extracts center frequency and sample rate from common SDR filename patterns.
+        Supports:
+        - GQRX: gqrx_YYYYMMDD_HHMMSS_centerfreq_samplerate_fc.raw
+        - SDRSharp: SDRSharp_YYYYMMDD_HHMMSSZ_249095068Hz_IQ...
+        - Frequency tags: 433.92MHz, 915MHz, 2.4GHz, 101.1M, 249095068Hz
+        - Sample rate tags: 2MSPS, 2.4Msps, 250kSPS, 2MS/s, 750kSPS, 2000000SPS
+        """
+        import re
+        meta = {"center_freq_hz": None, "sample_rate_hz": None}
+        fn = Path(filename).name
+
+        # 1. GQRX style: gqrx_20230501_120000_433920000_2000000_fc.raw
+        gqrx_match = re.search(r'(?i)gqrx_\d{8}_\d{6}_(\d+)_(\d+)', fn)
+        if gqrx_match:
+            meta["center_freq_hz"] = float(gqrx_match.group(1))
+            meta["sample_rate_hz"] = float(gqrx_match.group(2))
+            return meta
+
+        # 2. SDRSharp style: SDRSharp_YYYYMMDD_HHMMSSZ_249095068Hz_IQ...
+        sdrsharp_match = re.search(r'(?i)_(\d{6,12})Hz(?:_|\.|$)', fn)
+        if sdrsharp_match:
+            meta["center_freq_hz"] = float(sdrsharp_match.group(1))
+
+        # 3. Frequency patterns: e.g. 433.92MHz, 915MHz, 2.4GHz, 101.1MHz
+        if meta["center_freq_hz"] is None:
+            freq_match = re.search(r'(?i)[_ \-]?(\d+(?:\.\d+)?)\s*(GHz|MHz|kHz|Hz)(?:_|\.|\b|$)', fn)
+            if freq_match:
+                val = float(freq_match.group(1))
+                unit = freq_match.group(2).lower()
+                if unit == "ghz": val *= 1e9
+                elif unit == "mhz": val *= 1e6
+                elif unit == "khz": val *= 1e3
+                meta["center_freq_hz"] = val
+
+        # 4. Sample rate patterns: e.g. 2MSPS, 2.4Msps, 250kSPS, 2MS/s, 750kSPS
+        sr_match = re.search(r'(?i)[_ \-]?(\d+(?:\.\d+)?)\s*(MSPS|kSPS|SPS|MS/s|kS/s)(?:_|\.|\b|$)', fn)
+        if sr_match:
+            val = float(sr_match.group(1))
+            unit = sr_match.group(2).lower()
+            if "m" in unit: val *= 1e6
+            elif "k" in unit: val *= 1e3
+            if not (meta["center_freq_hz"] and abs(val - meta["center_freq_hz"]) < 1.0):
+                meta["sample_rate_hz"] = val
+
+        return meta
 
     @staticmethod
     def compute_sha256(file_path: str, chunk_size: int = 1048576) -> str:
@@ -109,8 +170,9 @@ class IQParser:
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         """
         Reads up to max_samples into memory as complex64 array.
+        Auto-detects format if dtype is None or 'auto'.
         """
-        if dtype is None:
+        if dtype is None or str(dtype).lower() == "auto":
             dtype = cls.infer_format(file_path)
 
         spec = cls.FORMAT_SPECS.get(dtype)
@@ -123,6 +185,8 @@ class IQParser:
 
         header_offset = 0
         extracted_sr = None
+        extracted_fc = None
+
         if Path(file_path).suffix.lower() in [".blue", ".cdif"]:
             header_offset = 512
             try:
@@ -134,12 +198,40 @@ class IQParser:
             except Exception:
                 pass
 
+        # Check for SigMF meta sidecar
+        sigmf_meta = Path(file_path).with_suffix(".sigmf-meta")
+        if sigmf_meta.exists():
+            import json
+            try:
+                with open(sigmf_meta, "r") as f:
+                    smeta = json.load(f)
+                extracted_sr = smeta.get("global", {}).get("core:sample_rate")
+                captures = smeta.get("captures", [])
+                if captures and "core:frequency" in captures[0]:
+                    extracted_fc = captures[0]["core:frequency"]
+            except Exception:
+                pass
+
+        # Fallback to filename patterns if not in headers
+        fn_meta = cls.infer_filename_metadata(file_path)
+        if extracted_sr is None and fn_meta.get("sample_rate_hz"):
+            extracted_sr = fn_meta["sample_rate_hz"]
+        if extracted_fc is None and fn_meta.get("center_freq_hz"):
+            extracted_fc = fn_meta["center_freq_hz"]
+
         data_size = max(0, file_size - header_offset)
         total_available = data_size // bytes_per_sample
 
         offset_bytes = header_offset + (offset_samples * bytes_per_sample)
         if offset_bytes >= file_size:
-            return np.empty(0, dtype=np.complex64), {"total_samples": total_available}
+            return np.empty(0, dtype=np.complex64), {
+                "format": dtype,
+                "total_samples": total_available,
+                "samples_read": 0,
+                "file_size_bytes": file_size,
+                "native_sample_rate_hz": extracted_sr,
+                "native_center_freq_hz": extracted_fc,
+            }
 
         count = (
             max_samples
@@ -176,6 +268,7 @@ class IQParser:
             "samples_read": len(iq),
             "file_size_bytes": file_size,
             "native_sample_rate_hz": extracted_sr,
+            "native_center_freq_hz": extracted_fc,
         }
         return iq, metadata
 
@@ -189,7 +282,7 @@ class IQParser:
         """
         Memory-mapped chunked generator. Guarantees memory usage stays < 50MB.
         """
-        if dtype is None:
+        if dtype is None or str(dtype).lower() == "auto":
             dtype = cls.infer_format(file_path)
 
         spec = cls.FORMAT_SPECS[dtype]

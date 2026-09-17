@@ -73,32 +73,35 @@
         <!-- Left sidebar -->
         <div>
             <div class="card">
-                <div class="card-title">Signal Ingestion</div>
+                <div class="card-title">Signal Ingestion &amp; Intelligence</div>
                 <div class="upload-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
-                    <div style="font-size: 30px; margin-bottom: 8px;">&#128225;</div>
+                    <div style="font-size: 30px; margin-bottom: 8px;">📡</div>
                     <div style="font-size: 13px; font-weight: 600;" id="file-label">Drop .IQ or .WAV file here</div>
-                    <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">cf32_le &middot; ci16 &middot; cu8 &middot; SigMF &middot; WAV</div>
-                    <input type="file" id="file-input" accept=".iq,.wav,.sigmf-data,.bin,.raw,.cf32,.ci16,.cu8">
+                    <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">cf32_le &middot; ci16 &middot; cu8 &middot; ci8 &middot; SigMF &middot; Midas Blue &middot; WAV</div>
+                    <input type="file" id="file-input" accept=".iq,.wav,.sigmf-data,.sigmf,.bin,.raw,.cf32,.ci16,.cu8,.ci8,.blue,.cdif">
                 </div>
                 <div class="form-group">
-                    <label>Sample Rate (Samples/sec)</label>
-                    <input type="number" id="sample-rate" value="2000000" step="100000">
+                    <label>Sample Rate (Hz) <span style="color: var(--accent-green); font-size: 9px;">[AUTO-DETECTABLE]</span></label>
+                    <input type="number" id="sample-rate" placeholder="Auto-detect from file/header (or e.g. 2000000)" step="100000">
                 </div>
                 <div class="form-group">
-                    <label>Center Frequency (Hz)</label>
-                    <input type="number" id="center-freq" value="433920000" step="100000">
+                    <label>Center Frequency (Hz) <span style="color: var(--accent-green); font-size: 9px;">[AUTO-DETECTABLE]</span></label>
+                    <input type="number" id="center-freq" placeholder="Auto-detect from filename (or e.g. 433920000)" step="100000">
                 </div>
                 <div class="form-group">
-                    <label>IQ Format (auto-detected for .wav)</label>
+                    <label>IQ Format</label>
                     <select id="iq-format">
-                        <option value="cf32_le">cf32_le - Float32 IQ (RTL-SDR, GNU Radio)</option>
-                        <option value="ci16_le">ci16_le - Int16 IQ (HackRF, USRP)</option>
-                        <option value="cu8">cu8 - Uint8 Offset Binary (RTL-SDR raw)</option>
+                        <option value="auto" selected>Auto-Detect Format (Recommended)</option>
+                        <option value="cf32_le">cf32_le - Float32 IQ (RTL-SDR, GNU Radio, 8B/samp)</option>
+                        <option value="ci16_le">ci16_le - Int16 IQ (HackRF, USRP, BladeRF, 4B/samp)</option>
+                        <option value="cu8">cu8 - Uint8 Offset Binary (RTL-SDR raw, 2B/samp)</option>
+                        <option value="ci8">ci8 - Int8 IQ (Airspy, HackRF 8-bit, 2B/samp)</option>
                     </select>
                 </div>
                 <div class="progress-bar-wrap"><div class="progress-bar" id="progress-bar"></div></div>
-                <button class="btn btn-primary" id="btn-analyze" onclick="startAnalysis()">&#128640; ANALYZE SIGNAL</button>
+                <button class="btn btn-primary" id="btn-analyze" onclick="startAnalysis()">🚀 ANALYZE SIGNAL</button>
                 <div id="status-bar"></div>
+                <div id="error-banner" class="hidden" style="background: rgba(255, 51, 85, 0.15); border: 1px solid var(--accent-red); color: var(--accent-red); padding: 12px; border-radius: 6px; margin-top: 12px; font-size: 12px; line-height: 1.5;"></div>
             </div>
 
             <!-- Signal Quality -->
@@ -199,12 +202,62 @@
         const fileLabel = document.getElementById('file-label');
         const statusBar = document.getElementById('status-bar');
         const progressBar = document.getElementById('progress-bar');
+        const errorBanner = document.getElementById('error-banner');
         let selectedFile = null;
+
+        const ALLOWED_EXTS = [
+            ".iq", ".raw", ".bin", ".dat",
+            ".cf32", ".f32", ".fc32",
+            ".ci16", ".c16", ".sc16",
+            ".cu8", ".u8",
+            ".ci8", ".c8", ".sc8",
+            ".rtlsdr",
+            ".sigmf-data", ".sigmf",
+            ".blue", ".cdif",
+            ".wav", ".wave"
+        ];
+
+        function showError(msg) {
+            errorBanner.innerText = msg;
+            errorBanner.classList.remove('hidden');
+        }
+
+        function hideError() {
+            errorBanner.innerText = '';
+            errorBanner.classList.add('hidden');
+        }
+
+        function handleSelectedFile(file) {
+            hideError();
+            if (!file) return;
+
+            const name = file.name;
+            const dotIdx = name.lastIndexOf('.');
+            const ext = dotIdx !== -1 ? name.substring(dotIdx).toLowerCase() : '';
+
+            if (!ALLOWED_EXTS.includes(ext)) {
+                showError("⚠️ Genuine Format Error: '" + ext + "' is not a supported radio or audio signal file. Supported formats: .IQ, .RAW, .BIN, .CF32, .CI16, .CU8, .CI8, .SIGMF, .BLUE, and .WAV.");
+                selectedFile = null;
+                fileLabel.innerText = "Drop .IQ or .WAV file here";
+                return;
+            }
+
+            if (file.size === 0) {
+                showError("⚠️ Genuine Content Error: File '" + name + "' is empty (0 bytes). Please select a valid signal recording.");
+                selectedFile = null;
+                fileLabel.innerText = "Drop .IQ or .WAV file here";
+                return;
+            }
+
+            selectedFile = file;
+            const szMb = (file.size / (1024 * 1024)).toFixed(2);
+            fileLabel.innerText = file.name + ' (' + szMb + ' MB)';
+            statusBar.innerText = 'File ready: ' + file.name + ' (' + szMb + ' MB). Click Analyze Signal to execute DSP.';
+        }
 
         fileInput.addEventListener('change', (e) => {
             if (e.target.files.length > 0) {
-                selectedFile = e.target.files[0];
-                fileLabel.innerText = selectedFile.name + ' (' + (selectedFile.size / 1024).toFixed(1) + ' KB)';
+                handleSelectedFile(e.target.files[0]);
             }
         });
         const dropZone = document.getElementById('drop-zone');
@@ -213,8 +266,7 @@
         dropZone.addEventListener('drop', (e) => {
             e.preventDefault(); dropZone.classList.remove('dragover');
             if (e.dataTransfer.files.length > 0) {
-                selectedFile = e.dataTransfer.files[0];
-                fileLabel.innerText = selectedFile.name + ' (' + (selectedFile.size/1024).toFixed(1) + ' KB)';
+                handleSelectedFile(e.dataTransfer.files[0]);
             }
         });
 
@@ -222,33 +274,74 @@
         function fmt(v, d, sfx) { sfx = sfx||''; if(v===undefined||v===null) return '-'; return parseFloat(v).toFixed(d)+sfx; }
 
         async function startAnalysis() {
-            if (!selectedFile) { alert('Please select a .IQ or .WAV file first!'); return; }
+            hideError();
+            if (!selectedFile) {
+                showError('Please select or drop a valid .IQ or .WAV signal file first!');
+                return;
+            }
             const btn = document.getElementById('btn-analyze');
-            btn.disabled = true; setProgress(10);
-            const sr = document.getElementById('sample-rate').value;
-            const fc = document.getElementById('center-freq').value;
-            statusBar.innerText = 'Ingesting file and computing SHA-256 seal...';
+            btn.disabled = true;
+            setProgress(10);
+
+            let srVal = document.getElementById('sample-rate').value;
+            let fcVal = document.getElementById('center-freq').value;
+            const fmtVal = document.getElementById('iq-format').value;
+
+            statusBar.innerText = 'Ingesting signal capture & calculating Section 65B SHA-256 seal...';
             const formData = new FormData();
             formData.append('file', selectedFile);
-            formData.append('sample_rate', sr);
-            formData.append('center_freq', fc);
+            if (srVal && parseFloat(srVal) > 0) formData.append('sample_rate', srVal);
+            if (fcVal && parseFloat(fcVal) > 0) formData.append('center_freq', fcVal);
+
             try {
                 const upResp = await fetch('/api/upload', { method: 'POST', body: formData });
+                if (!upResp.ok) {
+                    const err = await upResp.json();
+                    throw new Error(err.detail || 'Upload failed');
+                }
                 const upData = await upResp.json();
                 setProgress(35);
-                statusBar.innerText = 'Executing multi-domain DSP pipeline: Spectral, Time, Waterfall, Constellation...';
-                const anResp = await fetch('/api/analyze/' + encodeURIComponent(upData.filename) + '?sample_rate=' + sr + '&center_freq=' + fc);
-                if (!anResp.ok) { const err = await anResp.json(); throw new Error(err.detail || 'Analysis failed'); }
+
+                // Auto-fill form inputs if user left them blank
+                if (!srVal || parseFloat(srVal) <= 0) {
+                    if (upData.sample_rate_hz) {
+                        document.getElementById('sample-rate').value = upData.sample_rate_hz;
+                        srVal = upData.sample_rate_hz;
+                    }
+                }
+                if (!fcVal || parseFloat(fcVal) <= 0) {
+                    if (upData.center_freq_hz) {
+                        document.getElementById('center-freq').value = upData.center_freq_hz;
+                        fcVal = upData.center_freq_hz;
+                    }
+                }
+
+                statusBar.innerText = 'Detected Format: ' + upData.detected_format + ' | Running 4-domain DSP pipeline...';
+
+                const query = new URLSearchParams();
+                if (srVal) query.append('sample_rate', srVal);
+                if (fcVal) query.append('center_freq', fcVal);
+                if (fmtVal) query.append('iq_format', fmtVal);
+
+                const anResp = await fetch('/api/analyze/' + encodeURIComponent(upData.filename) + '?' + query.toString());
+                if (!anResp.ok) {
+                    const err = await anResp.json();
+                    throw new Error(err.detail || 'Analysis processing failed');
+                }
                 const data = await anResp.json();
                 setProgress(100);
-                statusBar.innerText = 'Analysis complete! SHA: ' + (data.file_sha256||'').substring(0,16) + '...';
-                renderResults(data, upData.filename, sr, fc);
+                statusBar.innerText = 'Analysis complete! Tamper Seal SHA: ' + (data.file_sha256||'').substring(0,16) + '...';
+                renderResults(data, upData.filename, srVal, fcVal, fmtVal);
             } catch(err) {
-                statusBar.innerText = 'Error: ' + err.message; setProgress(0);
-            } finally { btn.disabled = false; }
+                showError('Error: ' + err.message);
+                statusBar.innerText = 'Pipeline aborted due to genuine error.';
+                setProgress(0);
+            } finally {
+                btn.disabled = false;
+            }
         }
 
-        function renderResults(data, filename, sr, fc) {
+        function renderResults(data, filename, sr, fc, fmt) {
             const sum = data.summary || {};
             const bw = data.bandwidth || {};
             const cums = data.cumulants || {};
@@ -435,9 +528,14 @@
 
             // ── Export buttons ────────────────────────────────────────────────
             document.getElementById('report-card').classList.remove('hidden');
-            document.getElementById('pdf-download-btn').href = '/api/report/'+encodeURIComponent(filename)+'/pdf?sample_rate='+sr+'&center_freq='+fc;
-            document.getElementById('json-download-btn').href = '/api/report/'+encodeURIComponent(filename)+'/json?sample_rate='+sr+'&center_freq='+fc;
-            document.getElementById('csv-download-btn').href = '/api/report/'+encodeURIComponent(filename)+'/csv?sample_rate='+sr+'&center_freq='+fc;
+            const dlParams = new URLSearchParams();
+            if (sr) dlParams.append('sample_rate', sr);
+            if (fc) dlParams.append('center_freq', fc);
+            if (fmt) dlParams.append('iq_format', fmt);
+            const dlQs = '?' + dlParams.toString();
+            document.getElementById('pdf-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/pdf' + dlQs;
+            document.getElementById('json-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/json' + dlQs;
+            document.getElementById('csv-download-btn').href = '/api/report/' + encodeURIComponent(filename) + '/csv' + dlQs;
         }
     </script>
 </body>

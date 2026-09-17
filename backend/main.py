@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.parsers.iq_parser import IQParser
+from app.core.parsers.wav_parser import WAVParser
 from app.core.dsp.iq_analyzer import analyze_iq_signal
 from app.core.dsp.wav_analyzer import analyze_wav_signal
 from app.reports.forensic_pdf import generate_forensic_pdf
@@ -60,86 +61,215 @@ def health_check():
     return {"status": "ONLINE", "system": "WaveScope v2.0", "mode": "AIR_GAPPED_READY"}
 
 
+def resolve_and_analyze(
+    filename: str,
+    sample_rate: Optional[float] = None,
+    center_freq: Optional[float] = None,
+    iq_format: Optional[str] = "auto",
+) -> dict:
+    """
+    Unified, foolproof signal analyzer pipeline.
+    Handles:
+    - File validation (rejects invalid extensions, 0-byte or tiny files)
+    - Auto-inference of sample rate and center frequency from headers & filenames
+    - Auto-detection of IQ format (cf32, ci16, cu8, ci8, etc.)
+    - Graceful exception handling with actionable HTTP errors
+    """
+    file_path = UPLOAD_DIR / filename
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail=f"File '{filename}' not found in upload repository.")
+
+    file_size = os.path.getsize(file_path)
+    if file_size == 0:
+        raise HTTPException(status_code=400, detail=f"File '{filename}' is empty (0 bytes).")
+    if file_size < 16:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File '{filename}' is too small to contain valid signal data (minimum 16 bytes required)."
+        )
+
+    ext = file_path.suffix.lower()
+    if ext not in IQParser.ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file format '{ext}'. Allowed formats: SDR I/Q captures (.iq, .raw, .bin, .cf32, .ci16, .cu8, .sigmf-data, .blue) and audio files (.wav)."
+        )
+
+    fn_meta = IQParser.infer_filename_metadata(filename)
+
+    # Auto-resolve center frequency
+    effective_fc = center_freq
+    if effective_fc is None or effective_fc <= 0:
+        if fn_meta.get("center_freq_hz"):
+            effective_fc = fn_meta["center_freq_hz"]
+        else:
+            effective_fc = 0.0
+
+    if ext in [".wav", ".wave"]:
+        try:
+            result = analyze_wav_signal(str(file_path))
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=f"Invalid or corrupt WAV file: {str(ve)}")
+        except Exception as e:
+            raise HTTPException(status_code=422, detail=f"WAV signal analysis error: {str(e)}")
+    else:
+        # IQ format determination
+        if iq_format is None or str(iq_format).lower() == "auto":
+            iq_format = IQParser.infer_format(str(file_path))
+        elif iq_format not in IQParser.FORMAT_SPECS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported IQ format '{iq_format}'. Valid choices: {list(IQParser.FORMAT_SPECS.keys())} or 'auto'."
+            )
+
+        try:
+            iq_samples, meta = IQParser.read_samples(str(file_path), dtype=iq_format, max_samples=200000)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Failed to read IQ samples: {str(e)}")
+
+        if len(iq_samples) < 16:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File '{filename}' contains insufficient samples for DSP analysis (minimum 16 samples required)."
+            )
+
+        # Auto-resolve sample rate for IQ
+        effective_sr = sample_rate
+        if effective_sr is None or effective_sr <= 0:
+            if meta.get("native_sample_rate_hz"):
+                effective_sr = float(meta["native_sample_rate_hz"])
+            elif fn_meta.get("sample_rate_hz"):
+                effective_sr = float(fn_meta["sample_rate_hz"])
+            else:
+                effective_sr = 2000000.0  # 2 MSPS standard SDR default
+
+        try:
+            result = analyze_iq_signal(
+                iq_samples=iq_samples,
+                sample_rate=effective_sr,
+                center_freq_hz=effective_fc,
+            )
+            result["file_metadata"] = meta
+        except Exception as e:
+            raise HTTPException(status_code=422, detail=f"IQ DSP processing error: {str(e)}")
+
+    result["file_sha256"] = IQParser.compute_sha256(str(file_path))
+    result["filename"] = filename
+    return result
+
+
 @app.post("/api/upload")
 async def upload_file(
     file: UploadFile = File(...),
-    sample_rate: float = Form(2000000.0),
-    center_freq: float = Form(0.0),
+    sample_rate: Optional[float] = Form(None),
+    center_freq: Optional[float] = Form(None),
 ):
     """
-    Accepts raw .iq, .wav, or binary captures, hashes with SHA-256, and stores in uploads.
+    Accepts raw .iq, .wav, or binary captures, validates file integrity,
+    streams in 4MB chunks (RAM-safe for 2GB+ captures), hashes with SHA-256,
+    and auto-extracts signal parameters.
     """
+    ext = Path(file.filename).suffix.lower()
+    if ext not in IQParser.ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file format '{ext}'. Allowed formats: SDR I/Q captures (.iq, .raw, .bin, .cf32, .ci16, .cu8, .sigmf-data, .blue) and audio files (.wav)."
+        )
+
     file_path = UPLOAD_DIR / file.filename
     sha = hashlib.sha256()
+    total_bytes = 0
+    chunk_size = 4 * 1024 * 1024  # 4MB streaming buffer
 
     with open(file_path, "wb") as f:
-        while chunk := await file.read(1024 * 1024):  # 1MB buffer
+        while chunk := await file.read(chunk_size):
             sha.update(chunk)
             f.write(chunk)
+            total_bytes += len(chunk)
 
-    file_hash = sha.hexdigest()
+    if total_bytes == 0:
+        file_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is empty (0 bytes). Please provide a valid signal recording."
+        )
+
+    if total_bytes < 16:
+        file_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is too small to contain valid signal data (minimum 16 bytes required)."
+        )
+
+    # Auto-extract or resolve metadata
+    detected_sr = sample_rate
+    detected_fc = center_freq
+    detected_fmt = "auto"
+
+    fn_meta = IQParser.infer_filename_metadata(file.filename)
+    if fn_meta.get("center_freq_hz") and (detected_fc is None or detected_fc <= 0):
+        detected_fc = fn_meta["center_freq_hz"]
+
+    if ext in [".wav", ".wave"]:
+        try:
+            wav_meta = WAVParser.parse_header(str(file_path))
+            detected_sr = float(wav_meta["sample_rate"])
+            detected_fmt = "WAV"
+        except Exception as e:
+            file_path.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid or corrupt WAV file header: {str(e)}"
+            )
+    else:
+        detected_fmt = IQParser.infer_format(str(file_path))
+        if detected_sr is None or detected_sr <= 0:
+            if fn_meta.get("sample_rate_hz"):
+                detected_sr = fn_meta["sample_rate_hz"]
+            else:
+                detected_sr = 2000000.0
+
+    if detected_fc is None or detected_fc <= 0:
+        detected_fc = 0.0
 
     return {
         "filename": file.filename,
         "saved_path": str(file_path),
-        "sha256": file_hash,
-        "sample_rate_hz": sample_rate,
-        "center_freq_hz": center_freq,
-        "message": "File ingested and cryptographically sealed with SHA-256.",
+        "sha256": sha.hexdigest(),
+        "file_size_bytes": total_bytes,
+        "detected_format": detected_fmt,
+        "sample_rate_hz": detected_sr,
+        "center_freq_hz": detected_fc,
+        "message": "File ingested, validated, and cryptographically sealed with SHA-256.",
     }
 
 
 @app.get("/api/analyze/{filename}")
 def run_analysis(
     filename: str,
-    sample_rate: float = 2000000.0,
-    center_freq: float = 0.0,
+    sample_rate: Optional[float] = None,
+    center_freq: Optional[float] = None,
+    iq_format: Optional[str] = "auto",
 ):
     """
     Executes automated DSP parameter extraction and modulation recognition.
     """
-    file_path = UPLOAD_DIR / filename
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail=f"File {filename} not found.")
-
-    ext = file_path.suffix.lower()
-
-    if ext == ".wav":
-        result = analyze_wav_signal(str(file_path))
-    else:
-        # IQ binary file
-        iq_samples, meta = IQParser.read_samples(str(file_path), max_samples=200000)
-        result = analyze_iq_signal(
-            iq_samples=iq_samples,
-            sample_rate=sample_rate,
-            center_freq_hz=center_freq,
-        )
-        result["file_metadata"] = meta
-
-    result["file_sha256"] = IQParser.compute_sha256(str(file_path))
-    result["filename"] = filename
-
+    result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
     return JSONResponse(result)
 
 
 @app.get("/api/report/{filename}/pdf")
-def get_pdf_report(filename: str, sample_rate: float = 2000000.0, center_freq: float = 0.0):
+def get_pdf_report(
+    filename: str,
+    sample_rate: Optional[float] = None,
+    center_freq: Optional[float] = None,
+    iq_format: Optional[str] = "auto",
+):
     """
     Generates and returns Section 65B court-admissible PDF report.
     """
+    result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
     file_path = UPLOAD_DIR / filename
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail="File not found")
-
-    ext = file_path.suffix.lower()
-    if ext == ".wav":
-        result = analyze_wav_signal(str(file_path))
-    else:
-        iq_samples, meta = IQParser.read_samples(str(file_path), max_samples=200000)
-        result = analyze_iq_signal(iq_samples, sample_rate, center_freq)
-
-    result["file_sha256"] = IQParser.compute_sha256(str(file_path))
-
     pdf_out = OUTPUT_DIR / f"{Path(filename).stem}_Report.pdf"
     generate_forensic_pdf(result, str(file_path), str(pdf_out))
 
@@ -151,26 +281,17 @@ def get_pdf_report(filename: str, sample_rate: float = 2000000.0, center_freq: f
 
 
 @app.get("/api/report/{filename}/json")
-def get_json_report(filename: str, sample_rate: float = 2000000.0, center_freq: float = 0.0):
+def get_json_report(
+    filename: str,
+    sample_rate: Optional[float] = None,
+    center_freq: Optional[float] = None,
+    iq_format: Optional[str] = "auto",
+):
     """
     Exports full structured analysis metrics as a downloadable JSON file.
     Satisfies the 'CSV/JSON Data Export' requirement from the problem statement.
     """
-    file_path = UPLOAD_DIR / filename
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail="File not found")
-
-    ext = file_path.suffix.lower()
-    if ext == ".wav":
-        result = analyze_wav_signal(str(file_path))
-    else:
-        iq_samples, meta = IQParser.read_samples(str(file_path), max_samples=200000)
-        result = analyze_iq_signal(iq_samples, sample_rate, center_freq)
-        result["file_metadata"] = meta
-
-    result["file_sha256"] = IQParser.compute_sha256(str(file_path))
-    result["filename"] = filename
-
+    result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
     json_out = OUTPUT_DIR / f"{Path(filename).stem}_Analysis.json"
     export_analysis_json(result, str(json_out))
 
@@ -182,28 +303,19 @@ def get_json_report(filename: str, sample_rate: float = 2000000.0, center_freq: 
 
 
 @app.get("/api/report/{filename}/csv")
-def get_csv_report(filename: str, sample_rate: float = 2000000.0, center_freq: float = 0.0):
+def get_csv_report(
+    filename: str,
+    sample_rate: Optional[float] = None,
+    center_freq: Optional[float] = None,
+    iq_format: Optional[str] = "auto",
+):
     """
     Exports summary signal parameters as a structured CSV file.
     Satisfies the 'CSV/JSON Data Export' requirement from the problem statement.
     """
     import csv
 
-    file_path = UPLOAD_DIR / filename
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail="File not found")
-
-    ext = file_path.suffix.lower()
-    if ext == ".wav":
-        result = analyze_wav_signal(str(file_path))
-    else:
-        iq_samples, meta = IQParser.read_samples(str(file_path), max_samples=200000)
-        result = analyze_iq_signal(iq_samples, sample_rate, center_freq)
-        result["file_metadata"] = meta
-
-    result["file_sha256"] = IQParser.compute_sha256(str(file_path))
-    result["filename"] = filename
-
+    result = resolve_and_analyze(filename, sample_rate, center_freq, iq_format)
     csv_out = OUTPUT_DIR / f"{Path(filename).stem}_Parameters.csv"
     summary = result.get("summary", {})
     bw = result.get("bandwidth", {})
@@ -218,7 +330,7 @@ def get_csv_report(filename: str, sample_rate: float = 2000000.0, center_freq: f
         writer.writerow(["Filename", filename, "N/A", "Input signal capture"])
         writer.writerow(["SHA-256", result.get("file_sha256", ""), "Cryptographic Hash", "Section 65B tamper evidence"])
         writer.writerow(["Modulation Candidate", summary.get("modulation_candidate", "UNKNOWN"), "Classification", f"Confidence: {summary.get('confidence', 0)*100:.1f}%"])
-        writer.writerow(["Sample Rate", summary.get("sample_rate_hz", sample_rate), "Hz", "Baseband sampling rate"])
+        writer.writerow(["Sample Rate", summary.get("sample_rate_hz", sample_rate or 2000000.0), "Hz", "Baseband sampling rate"])
         writer.writerow(["Duration", summary.get("duration_s", 0), "Seconds", "Total analyzed duration"])
         writer.writerow(["Occupied Bandwidth (99%)", bw.get("obw_99_hz", summary.get("occupied_bandwidth_hz", 0)), "Hz", "ITU-R SM.328"])
         writer.writerow(["3-dB Bandwidth", bw.get("bw_3db_hz", 0), "Hz", "Half-power bandwidth"])

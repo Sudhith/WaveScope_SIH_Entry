@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -299,50 +299,36 @@
             ];
             document.getElementById('quality-table').innerHTML = rows.map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td></tr>').join('');
 
-            // ── Bit Stream Display ────────────────────────────────────────────
+            // ── Bit Stream & Payload Display ──────────────────────────────────
             const bitsCard = document.getElementById('bits-card');
             const bitsHex = document.getElementById('bits-hex');
             const bitsMeta = document.getElementById('bits-meta');
             const bitsTag = document.getElementById('bits-tag');
-            
+            const payload = data.payload || {};
+
             if (!isAudio && demod.bit_count && demod.bit_count > 0) {
                 bitsCard.classList.remove('hidden');
-                bitsTag.innerText = demod.bit_count.toLocaleString() + ' bits';
-                
-                const sampleBits = demod.bits_sample || [];
-                let hexDump = '';
-                if (sampleBits.length > 0) {
-                    hexDump = 'First ' + Math.min(256, sampleBits.length) + ' demodulated bits (Hex byte dump):\n';
-                    let byteVal = 0;
-                    let bitCount = 0;
-                    let lineBytes = [];
-                    for (let i = 0; i < sampleBits.length; i++) {
-                        byteVal = (byteVal << 1) | (sampleBits[i] & 1);
-                        bitCount++;
-                        if (bitCount === 8) {
-                            lineBytes.push(byteVal.toString(16).padStart(2, '0').toUpperCase());
-                            byteVal = 0;
-                            bitCount = 0;
-                            if (lineBytes.length === 16) {
-                                hexDump += lineBytes.join(' ') + '\n';
-                                lineBytes = [];
-                            }
-                        }
-                    }
-                    if (lineBytes.length > 0) {
-                        hexDump += lineBytes.join(' ');
-                    }
-                } else {
-                    hexDump = '[' + demod.bit_count.toLocaleString() + ' bits recovered via ' + demod.method + ' symbol slicer]';
+                bitsTag.innerText = payload.entropy_assessment ? payload.entropy_assessment.split(' ')[0] : (demod.bit_count.toLocaleString() + ' bits');
+
+                let content = '';
+                if (payload.detected_message) {
+                    content += '🎯 MESSAGE / PAYLOAD: ' + payload.detected_message + '\n\n';
                 }
-                bitsHex.innerText = hexDump;
-                bitsMeta.innerText = 'Baud: ' + ((demod.estimated_baud_hz||0)/1000).toFixed(1) + ' kBd | SPS: ' + (demod.estimated_sps||'-') + ' | Standard: ' + (fec.standard_name||'Uncoded');
+                if (payload.sync_words && payload.sync_words.length > 0) {
+                    content += '🛰️ SYNC MARKERS: ' + payload.sync_words.map(sw => sw.name + ' @ bit ' + sw.bit_offset).join('; ') + '\n\n';
+                }
+                content += (payload.hexdump || '[Demodulated bits sliced]');
+                bitsHex.innerText = content;
+
+                bitsMeta.innerText = 'Entropy: ' + (payload.shannon_entropy !== undefined ? payload.shannon_entropy : '-') + ' bits/byte (' + (payload.entropy_assessment || 'N/A') + ') | Baud: ' + ((demod.estimated_baud_hz||0)/1000).toFixed(1) + ' kBd | FEC: ' + (fec.standard_name||'Uncoded');
             } else if (isAudio) {
                 bitsCard.classList.remove('hidden');
                 bitsTag.innerText = 'AUDIO';
+                let content = '🎙️ AUDIO MESSAGE: ' + (sum.detected_message || 'Analog baseband') + '\n';
                 const dtmf = sum.detected_dtmf && sum.detected_dtmf !== 'None' ? 'DTMF Digits: ' + sum.detected_dtmf : 'No DTMF tones detected';
                 const ctcss = sum.detected_ctcss_tone && sum.detected_ctcss_tone !== 'None' ? 'CTCSS Tone: ' + sum.detected_ctcss_tone : 'No CTCSS squelch tone';
-                bitsHex.innerText = dtmf + '\n' + ctcss + '\nZero-Crossing Rate: ' + fmt(sum.zero_crossing_rate, 4);
+                content += dtmf + '\n' + ctcss + '\nZero-Crossing Rate: ' + fmt(sum.zero_crossing_rate, 4);
+                bitsHex.innerText = content;
                 bitsMeta.innerText = 'Audio stream analysis — analog baseband signal';
             }
 
@@ -421,6 +407,9 @@
             let html = '<b>File:</b> '+filename+'<br>';
             html += '<b>SHA-256:</b> <span style="font-family:monospace;font-size:11px;color:var(--accent-cyan);">'+sha.substring(0,32)+'...'+sha.substring(sha.length-8)+'</span><br>';
             html += '<b>Modulation:</b> <span style="color:var(--accent-cyan);font-weight:700;">'+modLabel+'</span> ('+((sum.confidence||0)*100).toFixed(1)+'% HOC confidence)<br>';
+            if (sum.detected_message) {
+                html += '<b>Identified Message / Telemetry:</b> <span style="color:var(--accent-green);font-weight:700;">'+sum.detected_message+'</span><br>';
+            }
             html += '<b>Sample Rate:</b> '+((sum.sample_rate_hz||0)/1e6).toFixed(3)+' MHz | <b>Duration:</b> '+fmt(sum.duration_s,3)+' s ('+( sum.total_samples||0).toLocaleString()+' samples)<br>';
             if (!isAudio) {
                 html += '<b>CFO Extracted:</b> '+(cfo>0?'+':'')+fmt(cfo,2)+' Hz (M-th Power Squaring) | <b>OBW:</b> '+(obwHz>=1e6?(obwHz/1e6).toFixed(3)+' MHz':(obwHz/1000).toFixed(2)+' kHz')+'<br>';

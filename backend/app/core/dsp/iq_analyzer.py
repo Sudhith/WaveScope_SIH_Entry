@@ -14,6 +14,7 @@ from .burst_detector import detect_bursts_hysteresis
 from .noise import estimate_noise_floor_min_stats, calculate_snr
 from .demodulator import demodulate
 from .fec_identifier import identify_channel_code
+from .payload_analyzer import analyze_payload
 
 
 
@@ -87,7 +88,10 @@ def analyze_iq_signal(
     # 6c. Blind FEC & Channel Code Identification (NASA K=7, GSM K=5, or Blind GF(2) Rank)
     fec_result = identify_channel_code(demod_result.get("hard_bits"), demod_result.get("soft_llrs"))
 
-    # 6d. Time-Domain Waveform Analysis (first 400 samples)
+    # 6d. Blind Payload & Message Extraction (ASCII strings, sync markers, Shannon entropy)
+    payload_result = analyze_payload(demod_result.get("hard_bits"))
+
+    # 6e. Time-Domain Waveform Analysis (first 400 samples)
     n_time_pts = min(400, n_samples)
     t_us = (np.arange(n_time_pts) / sample_rate * 1e6).tolist()
     time_domain = {
@@ -166,6 +170,9 @@ def analyze_iq_signal(
             "channel_coding": fec_result["identified_fec"],
             "coding_standard": fec_result["standard_name"],
             "coding_confidence": fec_result["confidence"],
+            "detected_message": payload_result["detected_message"],
+            "payload_assessment": payload_result["entropy_assessment"],
+            "shannon_entropy": payload_result["shannon_entropy"],
             "evm_pct": round(evm_pct, 2) if evm_pct is not None else None,
             "evm_db": round(evm_db, 2) if evm_db is not None else None,
         },
@@ -180,6 +187,7 @@ def analyze_iq_signal(
         "instantaneous": inst_params,
         "demodulation": demod_summary,
         "fec_identification": fec_result,
+        "payload": payload_result,
         "bursts": bursts,
 
         "constellation": {

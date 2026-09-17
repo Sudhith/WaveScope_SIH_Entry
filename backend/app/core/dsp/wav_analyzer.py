@@ -104,6 +104,14 @@ def analyze_wav_signal(
         "amplitude": mono_data[:n_time_pts].tolist(),
     }
 
+    # Message identification for audio files
+    if dtmf_digits_str:
+        audio_msg = f"Dialed DTMF Digits: {dtmf_digits_str}"
+    elif ctcss.get("detected"):
+        audio_msg = f"CTCSS Radio Squelch Tone: {ctcss['tone_hz']} Hz"
+    else:
+        audio_msg = f"Audio/Voice transmission (Peak: {spec_metrics['peak_freq_hz']} Hz, ZCR: {round(zcr, 3)})"
+
     return {
         "source_type": "AUDIO_WAV",
         "wav_metadata": meta,
@@ -121,6 +129,8 @@ def analyze_wav_signal(
             "cfo_hz": 0.0,
             "detected_dtmf": dtmf_digits_str if dtmf_digits_str else "None",
             "detected_ctcss_tone": f"{ctcss['tone_hz']} Hz" if ctcss.get("detected") else "None",
+            "detected_message": audio_msg,
+            "payload_assessment": "ANALOG_AUDIO",
             "zero_crossing_rate": round(zcr, 4),
         },
         "power": power,

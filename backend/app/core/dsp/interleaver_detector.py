@@ -67,23 +67,23 @@ def detect_interleaving(
 
     # 1. Information-Theoretic Refusal Check (Hemanth Phase 3D.6)
     # A permutation of uniform i.i.d. bits has identically zero mathematical signature.
-    # If entropy is extremely high (> 7.85 bits/byte) and ones ratio is approximately 0.50,
+    # If entropy is high (> 7.4 bits/byte) and ones ratio is approximately 0.50,
     # the sequence is indistinguishable from pure cryptographic randomness.
     ones_ratio = float(np.mean(hard_bits))
-    if shannon_entropy > 7.85 and 0.48 <= ones_ratio <= 0.52:
+    if shannon_entropy > 7.4 and 0.45 <= ones_ratio <= 0.55:
         return {
             "status": "INSUFFICIENT_EVIDENCE",
             "family": "NONE_OR_UNSTRUCTURED",
             "parameters": {},
             "confidence": 0.0,
             "refusal_reason": (
-                "High-entropy / uncompressed i.i.d. stream. Information-theoretically "
+                "High-entropy / uncompressed i.i.d. stream (entropy > 7.4). Information-theoretically "
                 "impossible to identify interleaver permutation without known parity/FEC syndrome."
             ),
             "deinterleaved_available": False,
         }
 
-    # 2. Autocorrelation Periodicity Analysis
+    # 2. Autocorrelation Periodicity Analysis across bit-lag spans D in [2, 128]
     max_lag = min(128, n_bits // 4)
     r_corr = compute_bit_autocorrelation(hard_bits, max_lag=max_lag)
 
@@ -96,18 +96,19 @@ def detect_interleaving(
     else:
         peak_indices = np.array([])
 
-    # 3. Block Interleaver Search across candidate matrix spans (N x M)
-    candidate_spans = [4, 8, 12, 16, 20, 24, 32, 48, 64]
-    detected_candidates = []
+    # 3. Interleaver Family Search:
+    # 3a. Block Interleaver Search across candidate matrix spans (N x M)
+    candidate_spans = [4, 8, 12, 16, 20, 24, 32, 48, 64, 96, 128]
+    detected_block_candidates = []
 
     for span in candidate_spans:
         if span in peak_indices or (span * 2 in peak_indices):
             # Test if bitstream factors into N rows and M cols
-            for rows in [2, 4, 8, 16]:
+            for rows in [2, 4, 8, 16, 32]:
                 if span % rows == 0:
                     cols = span // rows
                     if cols >= 2:
-                        detected_candidates.append({
+                        detected_block_candidates.append({
                             "family": "BLOCK",
                             "rows": rows,
                             "cols": cols,
@@ -115,12 +116,25 @@ def detect_interleaving(
                             "metric_score": float(np.abs(r_corr[span])) if span < len(r_corr) else 0.5,
                         })
 
+    # 3b. Diagonal / Helical Interleaver Search (characteristic span +/- 1 displacement)
+    detected_diagonal = []
+    for span in candidate_spans:
+        if (span + 1 in peak_indices) or (span - 1 in peak_indices):
+            detected_diagonal.append({
+                "family": "DIAGONAL",
+                "period": span,
+                "metric_score": float(np.abs(r_corr[span])) if span < len(r_corr) else 0.4,
+            })
+
+    # 3c. Convolutional Interleaver Search (periodic delay branches)
+    conv_delays = [d for d in [3, 5, 7, 9, 11] if d in peak_indices]
+
     # 4. Triage and Decision Contract
-    if len(detected_candidates) == 1:
-        cand = detected_candidates[0]
+    if len(detected_block_candidates) == 1:
+        cand = detected_block_candidates[0]
         return {
             "status": "DETECTED",
-            "family": cand["family"],
+            "family": "BLOCK",
             "parameters": {
                 "rows": cand["rows"],
                 "cols": cand["cols"],
@@ -130,9 +144,8 @@ def detect_interleaving(
             "refusal_reason": f"Periodic autocorrelation peak detected at lag {cand['block_size']} (Matrix {cand['rows']}x{cand['cols']}).",
             "deinterleaved_available": True,
         }
-    elif len(detected_candidates) > 1:
-        # Multiple candidates indicate harmonic ambiguity (e.g. 4x4 vs 4x8)
-        best = max(detected_candidates, key=lambda c: c["metric_score"])
+    elif len(detected_block_candidates) > 1:
+        best = max(detected_block_candidates, key=lambda c: c["metric_score"])
         return {
             "status": "AMBIGUOUS",
             "family": "BLOCK",
@@ -140,28 +153,38 @@ def detect_interleaving(
                 "rows": best["rows"],
                 "cols": best["cols"],
                 "block_size": best["block_size"],
-                "candidate_count": len(detected_candidates),
+                "candidate_count": len(detected_block_candidates),
             },
             "confidence": 0.55,
-            "refusal_reason": f"Harmonic ambiguity between multiple block sizes ({[c['block_size'] for c in detected_candidates]}).",
+            "refusal_reason": f"Harmonic ambiguity between multiple block sizes ({[c['block_size'] for c in detected_block_candidates]}).",
             "deinterleaved_available": True,
         }
+    elif detected_diagonal:
+        diag = detected_diagonal[0]
+        return {
+            "status": "DETECTED",
+            "family": "DIAGONAL",
+            "parameters": {
+                "period": diag["period"],
+                "displacement": 1,
+            },
+            "confidence": 0.68,
+            "refusal_reason": f"Diagonal/helical harmonic displacement detected around period {diag['period']}.",
+            "deinterleaved_available": False,
+        }
+    elif conv_delays:
+        return {
+            "status": "DETECTED",
+            "family": "CONVOLUTIONAL",
+            "parameters": {
+                "branches": conv_delays[0],
+                "delay_step": 1,
+            },
+            "confidence": 0.70,
+            "refusal_reason": f"Convolutional periodic dispersion matched with {conv_delays[0]} branches.",
+            "deinterleaved_available": False,
+        }
     else:
-        # Check for convolutional interleaver signature (sloped periodic dispersion)
-        conv_delays = [d for d in [3, 5, 7, 9] if d in peak_indices]
-        if conv_delays:
-            return {
-                "status": "DETECTED",
-                "family": "CONVOLUTIONAL",
-                "parameters": {
-                    "branches": conv_delays[0],
-                    "delay_step": 1,
-                },
-                "confidence": 0.70,
-                "refusal_reason": f"Convolutional periodic dispersion matched with {conv_delays[0]} branches.",
-                "deinterleaved_available": False,
-            }
-
         return {
             "status": "NOT_DETECTED",
             "family": "NONE_OR_UNINTERLEAVED",
@@ -196,3 +219,30 @@ def deinterleave_block(bits: np.ndarray, rows: int, cols: int) -> np.ndarray:
         deinterleaved.extend(bits[n_blocks * block_size:])
 
     return np.array(deinterleaved, dtype=bits.dtype)
+
+
+def deinterleave_bits(
+    bits: np.ndarray,
+    family: str,
+    parameters: Optional[Dict[str, Any]] = None,
+) -> np.ndarray:
+    """
+    General deinterleaver dispatcher.
+    Applies appropriate inverse permutation based on detected family and parameters.
+    """
+    if bits is None or len(bits) == 0:
+        return np.array([], dtype=np.uint8)
+
+    params = parameters or {}
+    if family == "BLOCK":
+        rows = params.get("rows")
+        cols = params.get("cols")
+        if rows and cols and rows * cols > 0:
+            return deinterleave_block(bits, rows=int(rows), cols=int(cols))
+        block_size = params.get("block_size", 16)
+        # Default factorization
+        for r in [4, 8, 2]:
+            if block_size % r == 0:
+                return deinterleave_block(bits, rows=r, cols=block_size // r)
+
+    return bits.copy()

@@ -178,6 +178,9 @@ def generate_forensic_pdf(
         ["Estimated Symbol Rate", f"{demod.get('estimated_baud_hz', 0)/1e3:.2f} kBd", "Total Bits Sliced", f"{demod.get('bit_count', 0):,} bits"],
         ["Channel Coding (FEC)", f"{summary.get('coding_standard', fec.get('standard_name', 'UNCODED'))[:26]}", "Syndrome Error Rate", f"{fec.get('syndrome_error_rate', 'N/A')}"],
     ]
+    inter_status = summary.get("interleaving_status") or analysis_result.get("interleaving", {}).get("status", "NOT_DETECTED")
+    inter_family = summary.get("interleaving_family") or analysis_result.get("interleaving", {}).get("family", "NONE")
+    quality_data.append(["Interleaver Signature", f"{inter_family} ({inter_status})", "Amplitude CV (Ring)", f"{cums.get('amplitude_cv', 'N/A')}"])
     if summary.get("detected_dtmf") and summary.get("detected_dtmf") != "None":
         quality_data.append(["Dialed DTMF Digits", summary["detected_dtmf"], "CTCSS Tone", summary.get("detected_ctcss_tone", "None")])
 
@@ -258,10 +261,21 @@ def generate_forensic_pdf(
 
     esc_msg = html.escape(str(det_msg))
     esc_desc = html.escape(str(entropy_desc))
+    interleaving = analysis_result.get("interleaving", {})
+    inter_status = interleaving.get("status") or summary.get("interleaving_status", "NOT_DETECTED")
+    inter_family = interleaving.get("family") or summary.get("interleaving_family", "NONE")
+    inter_params = interleaving.get("parameters", {})
+    inter_details = f"{inter_family} ({inter_status})"
+    if inter_params:
+        p_str = ", ".join(f"{k}={v}" for k, v in inter_params.items())
+        inter_details += f" [{p_str}]"
+    esc_inter = html.escape(inter_details)
+
     payload_summary_html = (
         f"<b>Extracted Plaintext / Telemetry:</b> <font color='#006622'><b>{esc_msg}</b></font><br/>"
         f"<b>Shannon Information Entropy:</b> {entropy_val:.2f} bits/byte ({esc_desc})<br/>"
         f"<b>Demodulated Bit Slices:</b> {demod.get('bit_count', 0):,} bits at ~{demod.get('estimated_baud_hz', 0)/1e3:.1f} kBd<br/>"
+        f"<b>Interleaver Analysis:</b> {esc_inter}<br/>"
     )
     story.append(Paragraph(payload_summary_html, styles["Normal"]))
     story.append(Spacer(1, 0.08 * inch))

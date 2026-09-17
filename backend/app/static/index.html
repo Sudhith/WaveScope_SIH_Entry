@@ -59,6 +59,8 @@
         .bitstream-box { font-family: monospace; font-size: 11px; background: #0c1420; border: 1px solid var(--border-color); border-radius: 4px; padding: 10px; word-break: break-all; line-height: 1.6; color: var(--accent-green); max-height: 110px; overflow-y: auto; white-space: pre-wrap; }
         .tag { display: inline-block; padding: 2px 7px; border-radius: 3px; font-size: 10px; font-weight: 700; }
         .tag-ok { background: rgba(0,255,136,0.15); color: var(--accent-green); border: 1px solid var(--accent-green); }
+        .tag-warn { background: rgba(255,170,0,0.15); color: var(--accent-amber); border: 1px solid var(--accent-amber); }
+        .tag-info { background: rgba(0,210,255,0.15); color: var(--accent-cyan); border: 1px solid var(--accent-cyan); }
         .guide-toggle { display: flex; justify-content: space-between; align-items: center; cursor: pointer; user-select: none; }
         .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
         .guide-section { background: #0c1420; border: 1px solid var(--border-color); border-radius: 6px; padding: 14px; }
@@ -125,9 +127,15 @@
                 <table class="param-table" id="quality-table"></table>
             </div>
 
-            <!-- Bit Stream -->
+            <!-- Bit Stream & Telemetry -->
             <div class="card hidden" id="bits-card">
-                <div class="card-title">Recovered Bit Stream <span class="tag tag-ok" id="bits-tag">--</span></div>
+                <div class="card-title" style="display: flex; justify-content: space-between; align-items: center;">
+                    <span>Recovered Bit Stream</span>
+                    <span style="display: flex; gap: 6px;">
+                        <span class="tag tag-info" id="bits-interleaver-tag">INTERLEAVER: --</span>
+                        <span class="tag tag-ok" id="bits-tag">--</span>
+                    </span>
+                </div>
                 <div class="bitstream-box" id="bits-hex"></div>
                 <div style="font-size: 10px; color: var(--text-muted); margin-top: 6px;" id="bits-meta"></div>
             </div>
@@ -594,6 +602,18 @@
             if (!isAudio && demod.bit_count && demod.bit_count > 0) {
                 bitsCard.classList.remove('hidden');
                 bitsTag.innerText = payload.entropy_assessment ? payload.entropy_assessment.split(' ')[0] : (demod.bit_count.toLocaleString() + ' bits');
+
+                const interTag = document.getElementById('bits-interleaver-tag');
+                if (interTag) {
+                    const inter = data.interleaving || {};
+                    if (inter.status && inter.status !== 'NOT_DETECTED' && inter.status !== 'NONE_OR_ANALOG') {
+                        interTag.innerText = 'INTERLEAVER: ' + inter.family + ' (' + inter.status + ')';
+                        interTag.className = inter.status === 'DETECTED' ? 'tag tag-ok' : 'tag tag-warn';
+                    } else {
+                        interTag.innerText = 'INTERLEAVER: NONE / RAW';
+                        interTag.className = 'tag tag-info';
+                    }
+                }
 
                 let content = '';
                 if (payload.detected_message) {

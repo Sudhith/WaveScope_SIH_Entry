@@ -100,13 +100,15 @@ def _estimate_noise_variance(iq_samples: np.ndarray) -> float:
 
 def mmse_equalize_t1(
     symbols: np.ndarray,
-    noise_var: float,
+    noise_var: Optional[float] = None,
     num_taps: int = 5,
+    snr_db: Optional[float] = None,
 ) -> np.ndarray:
     """
     Hemanth XPLORE Phase 3D.3 Symbol-Spaced (T/1) Linear MMSE Equalizer.
     Mitigates multipath Inter-Symbol Interference (ISI) without the catastrophic
     106 dB noise amplification that occurs on oversampled (T/2) grids.
+    Accepts either noise_var or snr_db (or both).
     """
     if len(symbols) < num_taps * 4:
         return symbols
@@ -124,7 +126,12 @@ def mmse_equalize_t1(
         X[i] = s_norm[i : i + N]
 
     Rxx = (X @ np.conj(X).T) / N
-    reg = max(1e-4, float(noise_var / pwr))
+    if snr_db is not None:
+        reg = max(1e-4, 1.0 / (10.0 ** (snr_db / 10.0) + 1e-12))
+    elif noise_var is not None:
+        reg = max(1e-4, float(noise_var / pwr))
+    else:
+        reg = 1e-3
     Rxx += reg * np.eye(L, dtype=np.complex64)
 
     r_xd = np.zeros(L, dtype=np.complex64)

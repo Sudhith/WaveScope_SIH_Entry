@@ -84,6 +84,26 @@ def analyze_wav_signal(
     zero_crossings = np.sum(np.diff(np.sign(mono_data) != 0))
     zcr = float(zero_crossings / (n_samples + 1e-12))
 
+    # Real STFT Spectrogram for audio
+    spectrogram_data = compute_spectrogram(
+        mono_data, float(sample_rate),
+        nperseg=min(512, n_samples),
+        max_time_slices=100,
+    )
+
+    # Constellation: for audio show amplitude envelope in I/Q plane
+    step = max(1, n_samples // 2000)
+    constellation_i = mono_data[::step].tolist()
+    constellation_q = (np.zeros(len(mono_data[::step]))).tolist()
+
+    # Time-Domain Audio Waveform Analysis (first 400 samples)
+    n_time_pts = min(400, n_samples)
+    t_ms = (np.arange(n_time_pts) / float(sample_rate) * 1e3).tolist()
+    time_domain = {
+        "time_ms": [round(t, 2) for t in t_ms],
+        "amplitude": mono_data[:n_time_pts].tolist(),
+    }
+
     return {
         "source_type": "AUDIO_WAV",
         "wav_metadata": meta,
@@ -120,5 +140,17 @@ def analyze_wav_signal(
             "frequencies_hz": freqs.tolist(),
             "psd_db": psd_db.tolist(),
             "peak_power_db": spec_metrics["peak_power_db"],
+        },
+        "spectrogram": spectrogram_data,
+        "time_domain": time_domain,
+        "constellation": {
+            "i": constellation_i,
+            "q": constellation_q,
+            "sample_count": len(constellation_i),
+        },
+        "evm": {
+            "evm_pct": None,
+            "evm_db": None,
+            "method": "not_applicable_audio",
         },
     }

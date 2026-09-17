@@ -70,17 +70,32 @@ def analyze_iq_signal(
         baud_rate_hint=None,
     )
 
-    # Serialize summary (numpy arrays stay in demod_result for FEC use, not in JSON)
+    # Serialize summary with sample of hard bits for UI display
+    sample_bits = []
+    if demod_result.get("hard_bits") is not None and len(demod_result["hard_bits"]) > 0:
+        sample_bits = [int(b) for b in demod_result["hard_bits"][:256]]
+
     demod_summary = {
         "method": demod_result["method"],
         "bit_count": demod_result["bit_count"],
         "estimated_sps": demod_result["estimated_sps"],
         "estimated_baud_hz": demod_result["estimated_baud_hz"],
         "note": demod_result["note"],
+        "bits_sample": sample_bits,
     }
 
     # 6c. Blind FEC & Channel Code Identification (NASA K=7, GSM K=5, or Blind GF(2) Rank)
     fec_result = identify_channel_code(demod_result.get("hard_bits"), demod_result.get("soft_llrs"))
+
+    # 6d. Time-Domain Waveform Analysis (first 400 samples)
+    n_time_pts = min(400, n_samples)
+    t_us = (np.arange(n_time_pts) / sample_rate * 1e6).tolist()
+    time_domain = {
+        "time_us": [round(t, 2) for t in t_us],
+        "i": np.real(iq_samples[:n_time_pts]).tolist(),
+        "q": np.imag(iq_samples[:n_time_pts]).tolist(),
+        "magnitude": np.abs(iq_samples[:n_time_pts]).tolist(),
+    }
 
     # 7. Burst Detection (Schmitt Trigger with Hysteresis)
     bursts = detect_bursts_hysteresis(iq_samples, sample_rate)
@@ -88,6 +103,49 @@ def analyze_iq_signal(
     # 8. De-rotated Constellation Points (Decimated for fast visualization)
     step = max(1, len(corrected_iq) // max_constellation_points)
     sampled_constellation = corrected_iq[::step]
+
+    # 9. Real STFT Spectrogram (time-frequency waterfall)
+    # Limit to 200 time slices for fast JSON serialization
+    spectrogram_data = compute_spectrogram(
+        iq_samples, sample_rate,
+        nperseg=min(256, n_samples),
+        max_time_slices=100,
+    )
+
+    # 10. Actual EVM Measurement (Error Vector Magnitude)
+    # EVM% = RMS(error vector) / RMS(ideal symbol) * 100
+    evm_pct = None
+    evm_db = None
+    try:
+        hard_bits = demod_result.get("hard_bits")
+        sps = demod_result.get("estimated_sps") or 1
+        sps_int = max(1, int(round(sps)))
+        offset = sps_int // 2
+        indices = offset + np.arange(len(corrected_iq) // sps_int) * sps_int
+        valid_idx = indices[indices < len(corrected_iq)]
+        sampled_syms = corrected_iq[valid_idx]
+        avg_pwr = float(np.mean(np.abs(sampled_syms) ** 2)) + 1e-12
+        sampled_norm = sampled_syms / np.sqrt(avg_pwr)
+
+        if "BPSK" in pred_mod_hoc.upper() and hard_bits is not None and len(hard_bits) > 0:
+            # BPSK ideal: ±1 on real axis
+            n_sym = min(len(hard_bits), len(sampled_norm))
+            ideal = (2.0 * hard_bits[:n_sym].astype(np.float32) - 1.0) + 0j
+            err = sampled_norm[:n_sym] - ideal
+            evm_pct = float(np.sqrt(np.mean(np.abs(err)**2)) / np.sqrt(np.mean(np.abs(ideal)**2)) * 100.0)
+            evm_db = float(20.0 * np.log10(evm_pct / 100.0 + 1e-12))
+
+        elif "QPSK" in pred_mod_hoc.upper() and hard_bits is not None and len(hard_bits) >= 2:
+            # QPSK ideal: (±1±1j)/√2
+            n_sym = min(len(hard_bits) // 2, len(sampled_norm))
+            i_ideal = (2.0 * hard_bits[:n_sym*2:2].astype(np.float32) - 1.0) / np.sqrt(2)
+            q_ideal = (2.0 * hard_bits[1:n_sym*2:2].astype(np.float32) - 1.0) / np.sqrt(2)
+            ideal = (i_ideal + 1j * q_ideal)
+            err = sampled_norm[:n_sym] - ideal
+            evm_pct = float(np.sqrt(np.mean(np.abs(err)**2)) / np.sqrt(np.mean(np.abs(ideal)**2)) * 100.0)
+            evm_db = float(20.0 * np.log10(evm_pct / 100.0 + 1e-12))
+    except Exception:
+        pass  # EVM is best-effort; never crash pipeline
 
     # Calculate EVM proxy
     papr = cums.get("papr_linear", 1.0)
@@ -108,6 +166,8 @@ def analyze_iq_signal(
             "channel_coding": fec_result["identified_fec"],
             "coding_standard": fec_result["standard_name"],
             "coding_confidence": fec_result["confidence"],
+            "evm_pct": round(evm_pct, 2) if evm_pct is not None else None,
+            "evm_db": round(evm_db, 2) if evm_db is not None else None,
         },
         "power": power_metrics,
         "bandwidth": {
@@ -131,5 +191,12 @@ def analyze_iq_signal(
             "frequencies_hz": freqs_shifted.tolist(),
             "psd_db": psd_db.tolist(),
             "peak_power_db": spectral_metrics["peak_power_db"],
+        },
+        "spectrogram": spectrogram_data,
+        "time_domain": time_domain,
+        "evm": {
+            "evm_pct": round(evm_pct, 2) if evm_pct is not None else None,
+            "evm_db": round(evm_db, 2) if evm_db is not None else None,
+            "method": "BPSK/QPSK ideal constellation distance" if evm_pct is not None else "not_computed",
         },
     }

@@ -1,0 +1,130 @@
+{
+  "01_BPSK_20dB_mayday_payload.iq": {
+    "file_type": "IQ_cf32_le",
+    "sample_rate_hz": 1000000.0,
+    "expected_modulation": "BPSK",
+    "expected_snr_db": 20.0,
+    "expected_baud_rate": 125000.0,
+    "expected_payload": "SOS MAYDAY DISTRESS AT SEA 12.9N 77.5E",
+    "expected_sync_word": "Barker 11",
+    "expected_interleaving": "NONE_OR_UNINTERLEAVED",
+    "notes": "Marine VHF distress call with Barker-11 sync header and ASCII coordinates."
+  },
+  "02_BPSK_0dB_low_snr.iq": {
+    "file_type": "IQ_cf32_le",
+    "sample_rate_hz": 1000000.0,
+    "expected_modulation": "BPSK",
+    "expected_snr_db": 0.0,
+    "expected_baud_rate": 125000.0,
+    "expected_payload": "Noise-degraded random symbols",
+    "expected_interleaving": "INSUFFICIENT_EVIDENCE or NONE",
+    "notes": "Zero dB SNR stress test. Validates Swami-Mendel de-biased kappa42 classification."
+  },
+  "03_QPSK_15dB_telemetry.iq": {
+    "file_type": "IQ_cf32_le",
+    "sample_rate_hz": 2000000.0,
+    "expected_modulation": "QPSK",
+    "expected_snr_db": 15.0,
+    "expected_baud_rate": 250000.0,
+    "expected_payload": "SIGINT TARGET LOCKED FLIGHT 404",
+    "expected_interleaving": "NONE_OR_UNINTERLEAVED",
+    "notes": "QPSK transmission with circular symmetry (|C20|/C21 \u2248 0) and kappa42 \u2248 -1.0."
+  },
+  "04_QPSK_0dB_low_snr.iq": {
+    "file_type": "IQ_cf32_le",
+    "sample_rate_hz": 2000000.0,
+    "expected_modulation": "QPSK",
+    "expected_snr_db": 0.0,
+    "expected_baud_rate": 250000.0,
+    "expected_payload": "Noise-degraded random symbols",
+    "expected_interleaving": "INSUFFICIENT_EVIDENCE or NONE",
+    "notes": "0 dB QPSK benchmark. Validates Phase 2C exponential amplitude_cv boundary separation."
+  },
+  "05_16QAM_20dB_high_capacity.iq": {
+    "file_type": "IQ_cf32_le",
+    "sample_rate_hz": 2000000.0,
+    "expected_modulation": "16-QAM",
+    "expected_snr_db": 20.0,
+    "expected_baud_rate": 250000.0,
+    "expected_payload": "16-QAM multi-amplitude random constellations",
+    "expected_interleaving": "INSUFFICIENT_EVIDENCE or NONE",
+    "notes": "Multi-ring constellation with expected kappa42 \u2248 -0.68 and amplitude CV > 0.33."
+  },
+  "06_16QAM_0dB_low_snr.iq": {
+    "file_type": "IQ_cf32_le",
+    "sample_rate_hz": 2000000.0,
+    "expected_modulation": "16-QAM",
+    "expected_snr_db": 0.0,
+    "expected_baud_rate": 250000.0,
+    "expected_payload": "Noise-degraded 16-QAM symbols",
+    "expected_interleaving": "INSUFFICIENT_EVIDENCE or NONE",
+    "notes": "Extreme 0 dB 16-QAM test. Correctly identified via multi-ring envelope variance."
+  },
+  "07_FM_Broadcast_Analog.iq": {
+    "file_type": "IQ_cf32_le",
+    "sample_rate_hz": 500000.0,
+    "expected_modulation": "FM",
+    "expected_snr_db": 25.0,
+    "expected_baud_rate": "N/A (Analog voice carrier)",
+    "expected_payload": "Continuous analog voice FM transmission",
+    "expected_interleaving": "NONE_OR_ANALOG",
+    "notes": "Analog FM gated via cyclostationary conjugate squaring line (x^2 peak ratio > 4.5)."
+  },
+  "08_Block_Interleaved_BPSK.iq": {
+    "file_type": "IQ_cf32_le",
+    "sample_rate_hz": 1000000.0,
+    "expected_modulation": "BPSK",
+    "expected_snr_db": 18.0,
+    "expected_baud_rate": 125000.0,
+    "expected_interleaving": "DETECTED or AMBIGUOUS (BLOCK)",
+    "expected_interleaver_parameters": {
+      "rows": 4,
+      "cols": 8,
+      "block_size": 32
+    },
+    "notes": "Block-interleaved matrix transmission (4x8 = 32 bits). Validates blind interleaver estimation."
+  },
+  "09_Pure_Gaussian_Noise.iq": {
+    "file_type": "IQ_cf32_le",
+    "sample_rate_hz": 1000000.0,
+    "expected_modulation": "NOISE",
+    "expected_snr_db": "N/A (unmeasurable)",
+    "expected_baud_rate": "N/A (No clock)",
+    "expected_payload": "NO_BITS (Zero digital payload)",
+    "expected_interleaving": "INSUFFICIENT_EVIDENCE or NONE",
+    "notes": "Refusal contract verification: WaveScope must refuse to hallucinate baud rates or text on noise."
+  },
+  "10_Zero_Energy_Silence.iq": {
+    "file_type": "IQ_cf32_le",
+    "sample_rate_hz": 1000000.0,
+    "expected_modulation": "NOISE",
+    "expected_snr_db": "N/A (unmeasurable)",
+    "expected_baud_rate": "N/A",
+    "expected_payload": "NO_BITS",
+    "expected_interleaving": "NOT_DETECTED",
+    "notes": "Zero-energy edge case. Deterministically classified as NOISE with 1.0 confidence."
+  },
+  "11_DTMF_TouchTone_Emergency_911.wav": {
+    "file_type": "WAV_PCM16_Mono",
+    "sample_rate_hz": 8000,
+    "expected_audio_type": "DTMF Touch Tones",
+    "expected_detected_dtmf": "911*123#",
+    "notes": "Emergency 911 dialed sequence decoded via ITU-T Q.23 Goertzel tone banks."
+  },
+  "12_CTCSS_Subaudible_Tone_100Hz.wav": {
+    "file_type": "WAV_PCM16_Mono",
+    "sample_rate_hz": 8000,
+    "expected_audio_type": "CTCSS Squelch Tone",
+    "expected_ctcss_hz": 100.0,
+    "notes": "Continuous Tone-Coded Squelch System sub-audible privacy tone (Standard 100.0 Hz)."
+  },
+  "13_SDR_Stereo_IQ_QPSK_Passband.wav": {
+    "file_type": "WAV_PCM16_Stereo_SDR_IQ",
+    "sample_rate_hz": 48000,
+    "expected_modulation": "QPSK",
+    "expected_snr_db": 20.0,
+    "expected_baud_rate": 6000.0,
+    "expected_is_sdr_iq": true,
+    "notes": "Stereo WAV recorded from an SDR receiver (L=I, R=Q). Auto-routes to full IQ pipeline."
+  }
+}

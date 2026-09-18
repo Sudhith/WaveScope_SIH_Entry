@@ -70,6 +70,10 @@ scratch_*
 *.tar.gz
 *.pkl
 
+# Whitelist ground-truth verification dataset
+!SYNTHETIC KNOWN DATA/*.iq
+!SYNTHETIC KNOWN DATA/*.wav
+
 # IDEs & Tools
 .vscode/
 .idea/

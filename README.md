@@ -6,7 +6,11 @@
 
 ## 🌟 Overview
 
-**WaveScope** is an automated, government-deployable signal analysis platform designed to process raw Software-Defined Radio captures (`.iq` binary files) and audio recordings (`.wav` files). 
+**WaveScope** is an automated Radio Frequency (RF) and audio signal analysis platform developed for Smart India Hackathon 2026 (SIH26147). It processes raw IQ signals captured through Software-Defined Radios (SDRs) and WAV audio recordings to extract meaningful signal characteristics, identify modulation techniques and provide detailed visualizations through an interactive dashboard.
+
+The platform uses Digital Signal Processing (DSP), mathematical algorithms and statistical analysis to automate signal identification, spectrum analysis and parameter extraction. It supports modulation classification techniques such as BPSK, QPSK and 16-QAM, along with automated analytical report generation.
+
+Designed for resource-constrained and security-sensitive environments, WaveScope operates entirely offline within a 4 GB RAM budget. Its potential applications include spectrum monitoring, wireless communication analysis, digital forensics, defence research and telecommunications engineering.
 
 Developed for defense agencies, law enforcement, and spectrum regulatory bodies, WaveScope operates **100% offline within a 4GB RAM budget** — the dashboard itself makes **zero external network requests** (self-contained canvas plotter, no CDN) — extracting a **60+ entry parameter catalogue** (62 measured parameters on a verified BPSK capture) and classifying modulations with **measured 100% accuracy at 0 dB SNR** (240/240 on the deterministic benchmark: BPSK/QPSK/16-QAM at 0–20 dB), while generating court-admissible forensic documentation compliant with **Section 65B of the Indian Evidence Act**.
 
